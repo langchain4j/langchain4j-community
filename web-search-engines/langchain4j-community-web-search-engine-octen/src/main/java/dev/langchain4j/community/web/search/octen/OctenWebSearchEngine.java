@@ -171,7 +171,8 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         // A source without an origin (such as "/article") is useless to a reader of the results.
         return url != null
                 && ("http".equalsIgnoreCase(url.getScheme()) || "https".equalsIgnoreCase(url.getScheme()))
-                && !isNullOrBlank(url.getHost());
+                // getHost() is null for a Unicode hostname such as bücher.example; the authority still has it.
+                && (!isNullOrBlank(url.getHost()) || !isNullOrBlank(url.getRawAuthority()));
     }
 
     private static Map<String, String> metadata(OctenSearchResult result) {

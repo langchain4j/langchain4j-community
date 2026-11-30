@@ -269,6 +269,17 @@ class OctenWebSearchEngineTest {
     }
 
     @Test
+    void should_keep_results_with_internationalized_hostnames() {
+        responseBody = "{\"code\": 0, \"request_id\": \"r\", \"data\": {\"results\": ["
+                + "{\"title\": \"Bücher\", \"url\": \"https://bücher.example/article\", \"highlight\": \"h\"}]}}";
+
+        List<WebSearchOrganicResult> results =
+                engineBuilder().build().search("What is LangChain4j?").results();
+
+        assertThat(results).extracting(WebSearchOrganicResult::title).containsExactly("Bücher");
+    }
+
+    @Test
     void should_map_full_content_to_content() {
         responseBody = FULL_CONTENT_RESPONSE;
 
