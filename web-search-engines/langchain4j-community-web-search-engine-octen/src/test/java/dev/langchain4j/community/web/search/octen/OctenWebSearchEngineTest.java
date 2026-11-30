@@ -119,6 +119,17 @@ class OctenWebSearchEngineTest {
     }
 
     @Test
+    void should_reject_api_key_with_control_characters_without_echoing_it() {
+        // A key read from an untrimmed secret file; the JDK client would put it in its exception message.
+        for (String key : List.of("secret-api-key\n", "secret\r\napi-key", "secret\u0000key")) {
+            assertThatThrownBy(() -> OctenWebSearchEngine.withApiKey(key))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("apiKey")
+                    .satisfies(e -> assertThat(e.getMessage()).doesNotContain("secret"));
+        }
+    }
+
+    @Test
     void builder_toString_should_mask_api_key() {
         assertThat(OctenWebSearchEngine.builder().apiKey("secret-api-key").toString())
                 .doesNotContain("secret-api-key")
@@ -216,6 +227,18 @@ class OctenWebSearchEngineTest {
 
         assertThat(results).hasSize(1);
         assertThat(results.get(0).snippet()).isNull();
+    }
+
+    @Test
+    void should_skip_null_results() {
+        responseBody = "{\"code\": 0, \"request_id\": \"r\", \"data\": {\"results\": [null, "
+                + "{\"title\": \"LangChain4j\", \"url\": \"https://docs.langchain4j.dev\", \"highlight\": \"h\"}]}}";
+
+        List<WebSearchOrganicResult> results =
+                engineBuilder().build().search("What is LangChain4j?").results();
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).title()).isEqualTo("LangChain4j");
     }
 
     @Test

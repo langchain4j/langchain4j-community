@@ -54,7 +54,7 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         this.client = new OctenClient(
                 builder.httpClientBuilder,
                 getOrDefault(builder.baseUrl, DEFAULT_BASE_URL),
-                ensureNotBlank(builder.apiKey, "apiKey"),
+                checkApiKey(builder.apiKey),
                 getOrDefault(builder.timeout, DEFAULT_TIMEOUT),
                 builder.logRequests,
                 builder.logResponses);
@@ -63,6 +63,15 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         this.includeDomains = builder.includeDomains == null ? null : List.copyOf(builder.includeDomains);
         this.excludeDomains = builder.excludeDomains == null ? null : List.copyOf(builder.excludeDomains);
         this.includeFullContent = builder.includeFullContent;
+    }
+
+    private static String checkApiKey(String apiKey) {
+        ensureNotBlank(apiKey, "apiKey");
+        // The JDK HTTP client echoes an invalid header value in its exception message.
+        if (apiKey.chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
+            throw new IllegalArgumentException("apiKey must not contain control characters such as line breaks");
+        }
+        return apiKey;
     }
 
     /**
@@ -131,7 +140,7 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         List<WebSearchOrganicResult> results = new ArrayList<>();
         if (response.getData() != null && response.getData().getResults() != null) {
             for (OctenSearchResult result : response.getData().getResults()) {
-                if (isNullOrBlank(result.getTitle())) {
+                if (result == null || isNullOrBlank(result.getTitle())) {
                     continue;
                 }
                 URI url = UriUtils.createUriSafely(result.getUrl());
