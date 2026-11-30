@@ -34,7 +34,7 @@ import java.util.concurrent.CompletableFuture;
  * {@link WebSearchInformationResult#metadata()}.
  * <br>
  * From {@link WebSearchRequest}, the search terms, {@code maxResults} (sent as {@code count}, which Octen accepts
- * between 1 and 100), {@code language} (an ISO 639-1 code) and {@code safeSearch} are used.
+ * between 1 and 100), {@code language} (an ISO 639-1 code supported by Octen, such as {@code "en"}) and {@code safeSearch} are used.
  * {@code geoLocation}, {@code startPage}, {@code startIndex} and {@code additionalParams} are not supported by
  * the Octen Web Search API and are ignored.
  */
@@ -121,12 +121,12 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         }
         String requestId =
                 isNullOrBlank(response.getRequestId()) ? "" : " (request_id: " + response.getRequestId() + ")";
-        if (response.getCode() == null && response.getData() == null) {
-            throw new LangChain4jException("Octen search failed: unexpected response" + requestId);
-        }
         if (response.getCode() != null && response.getCode() != 0) {
             throw new LangChain4jException("Octen search failed (code " + response.getCode() + "): "
                     + (isNullOrBlank(response.getMsg()) ? "unknown error" : response.getMsg()) + requestId);
+        }
+        if (response.getData() == null) {
+            throw new LangChain4jException("Octen search failed: unexpected response" + requestId);
         }
         List<WebSearchOrganicResult> results = new ArrayList<>();
         if (response.getData() != null && response.getData().getResults() != null) {

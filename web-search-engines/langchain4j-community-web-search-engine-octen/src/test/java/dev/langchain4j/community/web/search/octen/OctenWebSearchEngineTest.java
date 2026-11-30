@@ -380,4 +380,40 @@ class OctenWebSearchEngineTest {
                 .isInstanceOf(LangChain4jException.class)
                 .hasMessageContaining("unexpected response");
     }
+
+    @Test
+    void should_fail_when_data_is_missing() {
+        responseBody = "{\"code\": 0, \"msg\": \"success\", \"request_id\": \"r-2\"}";
+
+        assertThatThrownBy(() -> engineBuilder().build().search("What is LangChain4j?"))
+                .isInstanceOf(LangChain4jException.class)
+                .hasMessageContaining("unexpected response")
+                .hasMessageContaining("r-2");
+    }
+
+    @Test
+    void searchAsync_should_fail_on_http_error() {
+        responseStatus = 401;
+        // body of a /search request with an invalid key
+        responseBody = "{\"code\":401,\"msg\":\"Invalid API Key.\",\"request_id\":\"20261130032527342OAJ073GLHH\"}";
+
+        assertThatThrownBy(() -> engineBuilder()
+                        .build()
+                        .searchAsync(WebSearchRequest.from("What is LangChain4j?"))
+                        .get(5, SECONDS))
+                .hasRootCauseInstanceOf(HttpException.class)
+                .hasMessageContaining("Invalid API Key.");
+    }
+
+    @Test
+    void searchAsync_should_fail_when_code_is_not_zero() {
+        responseBody = "{\"code\": 1001, \"msg\": \"some error\", \"request_id\": \"r-1\"}";
+
+        assertThatThrownBy(() -> engineBuilder()
+                        .build()
+                        .searchAsync(WebSearchRequest.from("What is LangChain4j?"))
+                        .get(5, SECONDS))
+                .hasRootCauseInstanceOf(LangChain4jException.class)
+                .hasMessageContaining("code 1001");
+    }
 }

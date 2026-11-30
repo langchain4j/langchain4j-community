@@ -92,6 +92,24 @@ class OctenWebSearchEngineIT extends WebSearchEngineIT {
     }
 
     @Test
+    void should_apply_exclude_domains() {
+        WebSearchRequest request = WebSearchRequest.from("LangChain4j GitHub repository", 10);
+        assertThat(webSearchEngine.search(request).results())
+                .anyMatch(result -> result.url().getHost().endsWith("github.com"));
+
+        WebSearchResults results = OctenWebSearchEngine.builder()
+                .apiKey(OCTEN_API_KEY)
+                .excludeDomains(List.of("github.com"))
+                .timeout(Duration.ofSeconds(60))
+                .build()
+                .search(request);
+
+        assertThat(results.results())
+                .isNotEmpty()
+                .noneMatch(result -> result.url().getHost().endsWith("github.com"));
+    }
+
+    @Test
     void should_reject_max_results_above_limit() {
         assertThatThrownBy(() -> webSearchEngine.search(WebSearchRequest.from("LangChain4j", 101)))
                 .isInstanceOf(HttpException.class)
