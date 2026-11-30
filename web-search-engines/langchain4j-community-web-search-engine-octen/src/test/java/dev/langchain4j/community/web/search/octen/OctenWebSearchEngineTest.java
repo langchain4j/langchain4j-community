@@ -1,21 +1,33 @@
 package dev.langchain4j.community.web.search.octen;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
+import dev.langchain4j.exception.HttpException;
+import dev.langchain4j.exception.LangChain4jException;
 import dev.langchain4j.internal.SecretMasking;
+import dev.langchain4j.web.search.WebSearchOrganicResult;
 import dev.langchain4j.web.search.WebSearchRequest;
+import dev.langchain4j.web.search.WebSearchResults;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 class OctenWebSearchEngineTest {
 
@@ -35,11 +47,29 @@ class OctenWebSearchEngineTest {
             + "    {\"title\": \"GitHub - langchain4j/langchain4j\", \"url\": \"https://github.com/langchain4j/langchain4j\","
             + "     \"highlight\": \"Welcome!The goal of LangChain4j is to simplify integrating LLMs\","
             + "     \"full_content\": \"\", \"authors\": \"\", \"time_published\": \"2026-11-18T08:20:00Z\","
-            + "     \"time_last_crawled\": \"2026-11-26T16:06:37Z\", \"favicon\": \"https://github.com/fluidicon.png\"}"
+            + "     \"time_last_crawled\": \"2026-11-26T16:06:37Z\", \"favicon\": \"https://github.com/fluidicon.png\"},"
+            + "    {\"title\": \"No URL\", \"url\": \"\", \"highlight\": \"skipped\"},"
+            + "    {\"title\": \" \", \"url\": \"https://example.com/no-title\", \"highlight\": \"skipped\"}"
             + "  ]"
             + "},"
             + "\"meta\": {\"usage\": {\"num_search_queries\": 1, \"full_content_extra_count\": 0},"
             + "  \"latency\": 112, \"result_type\": \"standard\", \"warning\": \"\"}"
+            + "}";
+
+    // Shape of a /search response with full_content enabled (content shortened)
+    private static final String FULL_CONTENT_RESPONSE = "{"
+            + "\"code\": 0,"
+            + "\"msg\": \"success\","
+            + "\"request_id\": \"20261130032525737O5LB536ADM\","
+            + "\"data\": {"
+            + "  \"results\": ["
+            + "    {\"title\": \"GitHub - langchain4j/langchain4j\", \"url\": \"https://github.com/langchain4j/langchain4j\","
+            + "     \"highlight\": \"Welcome!The goal of LangChain4j is to simplify integrating LLMs\","
+            + "     \"full_content\": \"Welcome!\\nThe goal of LangChain4j is to simplify integrating LLMs\","
+            + "     \"authors\": \"\", \"time_published\": \"2026-11-18T08:20:00Z\"}"
+            + "  ]"
+            + "},"
+            + "\"meta\": {\"result_type\": \"dynamic\"}"
             + "}";
 
     private HttpServer server;
@@ -164,5 +194,135 @@ class OctenWebSearchEngineTest {
                 .doesNotContain("page")
                 .doesNotContain("index")
                 .doesNotContain("foo");
+    }
+
+    @Test
+    void should_map_results() {
+        WebSearchResults webSearchResults = engineBuilder().build().search("What is LangChain4j?");
+
+        List<WebSearchOrganicResult> results = webSearchResults.results();
+        assertThat(results).hasSize(2);
+        assertThat(webSearchResults.searchInformation().totalResults()).isEqualTo(2L);
+        assertThat(webSearchResults.searchInformation().metadata())
+                .containsExactlyEntriesOf(Map.of("request_id", "20261130032524000JNSDCEN4MT"));
+
+        WebSearchOrganicResult first = results.get(0);
+        assertThat(first.title()).isEqualTo("Introduction | LangChain4j");
+        assertThat(first.url()).isEqualTo(URI.create("https://docs.langchain4j.dev/intro/"));
+        assertThat(first.snippet()).startsWith("Introduction\nWelcome!The goal of LangChain4j");
+        assertThat(first.content()).isNull();
+        assertThat(first.metadata()).isEmpty();
+
+        WebSearchOrganicResult second = results.get(1);
+        assertThat(second.url()).isEqualTo(URI.create("https://github.com/langchain4j/langchain4j"));
+        assertThat(second.content()).isNull();
+        assertThat(second.metadata()).containsExactlyEntriesOf(Map.of("time_published", "2026-11-18T08:20:00Z"));
+    }
+
+    @Test
+    void should_keep_result_without_highlight() {
+        responseBody = "{\"code\": 0, \"request_id\": \"r\", \"data\": {\"results\": ["
+                + "{\"title\": \"LangChain4j\", \"url\": \"https://docs.langchain4j.dev\"}]}}";
+
+        List<WebSearchOrganicResult> results =
+                engineBuilder().build().search("What is LangChain4j?").results();
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).snippet()).isNull();
+    }
+
+    @Test
+    void should_map_full_content_to_content() {
+        responseBody = FULL_CONTENT_RESPONSE;
+
+        List<WebSearchOrganicResult> results = engineBuilder()
+                .includeFullContent(true)
+                .build()
+                .search("What is LangChain4j?")
+                .results();
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).content()).isEqualTo("Welcome!\nThe goal of LangChain4j is to simplify integrating LLMs");
+    }
+
+    @Test
+    void should_fail_when_code_is_not_zero() {
+        responseBody = "{\"code\": 1001, \"msg\": \"some error\", \"request_id\": \"r-1\"}";
+
+        assertThatThrownBy(() -> engineBuilder().build().search("What is LangChain4j?"))
+                .isInstanceOf(LangChain4jException.class)
+                .hasMessageContaining("some error")
+                .hasMessageContaining("r-1")
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("test-key"));
+    }
+
+    @Test
+    void should_fail_on_http_error() {
+        responseStatus = 401;
+        // body of a /search request with an invalid key
+        responseBody = "{\"code\":401,\"msg\":\"Invalid API Key.\",\"request_id\":\"20261130032527342OAJ073GLHH\"}";
+
+        assertThatThrownBy(() -> engineBuilder().build().search("What is LangChain4j?"))
+                .isInstanceOf(HttpException.class)
+                .hasMessageContaining("Invalid API Key.");
+    }
+
+    @Test
+    void should_handle_response_without_results() {
+        OctenSearchResponse response =
+                OctenJsonUtils.fromJson("{\"code\":0,\"request_id\":\"r\",\"data\":{}}", OctenSearchResponse.class);
+
+        assertThat(OctenWebSearchEngine.toWebSearchResults(response).results()).isEmpty();
+    }
+
+    @Test
+    void searchAsync_should_return_the_same_results_as_the_blocking_search() throws Exception {
+        OctenWebSearchEngine engine = engineBuilder().build();
+        WebSearchRequest request = WebSearchRequest.from("What is LangChain4j?");
+
+        WebSearchResults async = engine.searchAsync(request).get(5, SECONDS);
+
+        assertThat(requestPath.get()).isEqualTo("/search");
+        assertThat(async.results()).hasSize(2).isEqualTo(engine.search(request).results());
+    }
+
+    @Test
+    @Timeout(20)
+    void searchAsync_cancellation_aborts_the_in_flight_http_call() throws Exception {
+        try (ServerSocket silentServer = new ServerSocket(0)) {
+            CountDownLatch accepted = new CountDownLatch(1);
+            CompletableFuture<Boolean> clientDisconnected = new CompletableFuture<>();
+
+            Thread serverThread = new Thread(() -> {
+                try (Socket socket = silentServer.accept()) {
+                    accepted.countDown();
+                    InputStream in = socket.getInputStream();
+                    byte[] buffer = new byte[1024];
+                    while (in.read(buffer) != -1) {
+                        // drain until the cancelled call closes the socket
+                    }
+                    clientDisconnected.complete(true);
+                } catch (IOException e) {
+                    clientDisconnected.complete(true); // a socket reset also means the client aborted
+                }
+            });
+            serverThread.setDaemon(true);
+            serverThread.start();
+
+            OctenWebSearchEngine engine = OctenWebSearchEngine.builder()
+                    .baseUrl("http://localhost:" + silentServer.getLocalPort() + "/")
+                    .apiKey("test-key")
+                    .build();
+
+            CompletableFuture<WebSearchResults> future =
+                    engine.searchAsync(WebSearchRequest.from("What is LangChain4j?"));
+
+            assertThat(accepted.await(5, SECONDS)).isTrue();
+            assertThat(future).isNotDone();
+
+            future.cancel(true);
+
+            assertThat(clientDisconnected.get(5, SECONDS)).isTrue();
+        }
     }
 }

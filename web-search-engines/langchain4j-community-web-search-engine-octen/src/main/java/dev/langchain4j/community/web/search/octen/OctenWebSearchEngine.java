@@ -1,18 +1,27 @@
 package dev.langchain4j.community.web.search.octen;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.Utils.isNullOrBlank;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotBlank;
 import static java.time.Duration.ofSeconds;
 
+import dev.langchain4j.exception.LangChain4jException;
 import dev.langchain4j.http.client.HttpClientBuilder;
+import dev.langchain4j.internal.UriUtils;
 import dev.langchain4j.web.search.WebSearchEngine;
 import dev.langchain4j.web.search.WebSearchInformationResult;
 import dev.langchain4j.web.search.WebSearchOrganicResult;
 import dev.langchain4j.web.search.WebSearchRequest;
 import dev.langchain4j.web.search.WebSearchResults;
+import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Represents the Octen Web Search API as a {@code WebSearchEngine}.
@@ -20,7 +29,9 @@ import java.util.List;
  * <br>
  * Each result carries the query-relevant highlight returned by Octen in {@link WebSearchOrganicResult#snippet()}.
  * When {@link Builder#includeFullContent(Boolean)} is set to {@code true}, the full page content also appears in
- * {@link WebSearchOrganicResult#content()}.
+ * {@link WebSearchOrganicResult#content()}. The publish time of a result, when known, is in the
+ * {@code time_published} metadata entry, and the request ID of each search is in the {@code request_id} entry of
+ * {@link WebSearchInformationResult#metadata()}.
  * <br>
  * From {@link WebSearchRequest}, the search terms, {@code maxResults} (sent as {@code count}, which Octen accepts
  * between 1 and 100), {@code language} (an ISO 639-1 code) and {@code safeSearch} are used.
@@ -78,6 +89,18 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         return toWebSearchResults(client.search(toOctenRequest(webSearchRequest)));
     }
 
+    /**
+     * Non-blocking counterpart of {@link #search(WebSearchRequest)}.
+     * Cancelling the returned future aborts the in-flight call (best-effort).
+     */
+    @Override
+    public CompletableFuture<WebSearchResults> searchAsync(WebSearchRequest webSearchRequest) {
+        CompletableFuture<OctenSearchResponse> searchFuture = client.searchAsync(toOctenRequest(webSearchRequest));
+        CompletableFuture<WebSearchResults> result = searchFuture.thenApply(OctenWebSearchEngine::toWebSearchResults);
+        propagateCancellation(result, searchFuture);
+        return result;
+    }
+
     private OctenSearchRequest toOctenRequest(WebSearchRequest webSearchRequest) {
         return OctenSearchRequest.builder()
                 .query(webSearchRequest.searchTerms())
@@ -93,7 +116,54 @@ public class OctenWebSearchEngine implements WebSearchEngine {
     }
 
     static WebSearchResults toWebSearchResults(OctenSearchResponse response) {
-        return WebSearchResults.from(WebSearchInformationResult.from(0L), List.of());
+        if (response == null) {
+            throw new LangChain4jException("Octen search failed: empty response");
+        }
+        if (response.getCode() != null && response.getCode() != 0) {
+            String requestId = isNullOrBlank(response.getRequestId())
+                    ? ""
+                    : " (request_id: " + response.getRequestId() + ")";
+            throw new LangChain4jException("Octen search failed: "
+                    + (isNullOrBlank(response.getMsg()) ? "unknown error" : response.getMsg()) + requestId);
+        }
+        List<WebSearchOrganicResult> results = new ArrayList<>();
+        if (response.getData() != null && response.getData().getResults() != null) {
+            for (OctenSearchResult result : response.getData().getResults()) {
+                if (isNullOrBlank(result.getTitle())) {
+                    continue;
+                }
+                URI url = UriUtils.createUriSafely(result.getUrl());
+                if (url == null) {
+                    continue;
+                }
+                results.add(WebSearchOrganicResult.from(
+                        result.getTitle(),
+                        url,
+                        result.getHighlight(),
+                        blankToNull(result.getFullContent()),
+                        metadata(result)));
+            }
+        }
+        Map<String, Object> information = isNullOrBlank(response.getRequestId())
+                ? Collections.emptyMap()
+                : Map.of("request_id", response.getRequestId());
+        return WebSearchResults.from(
+                WebSearchInformationResult.from((long) results.size(), 1, information), results);
+    }
+
+    private static Map<String, String> metadata(OctenSearchResult result) {
+        Map<String, String> metadata = new LinkedHashMap<>();
+        if (!isNullOrBlank(result.getTimePublished())) {
+            metadata.put("time_published", result.getTimePublished());
+        }
+        if (!isNullOrBlank(result.getAuthors())) {
+            metadata.put("authors", result.getAuthors());
+        }
+        return metadata;
+    }
+
+    private static String blankToNull(String value) {
+        return isNullOrBlank(value) ? null : value;
     }
 
     /**
