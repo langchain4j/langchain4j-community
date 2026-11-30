@@ -269,17 +269,19 @@ class OctenWebSearchEngineTest {
     }
 
     @Test
-    void should_keep_results_with_internationalized_hostnames() {
+    void should_skip_results_whose_host_cannot_be_parsed() {
+        // Java leaves getHost() unset for a Unicode or percent-encoded hostname, and the JDK's IDNA mapping
+        // can change the destination, so such results are skipped instead of returned with a wrong or unusable URL.
         responseBody = "{\"code\": 0, \"request_id\": \"r\", \"data\": {\"results\": ["
-                + "{\"title\": \"Bücher\", \"url\": \"https://bücher.example/article\", \"highlight\": \"h\"}]}}";
+                + "{\"title\": \"Unicode\", \"url\": \"https://faß.example/article\", \"highlight\": \"h\"},"
+                + "{\"title\": \"Encoded\", \"url\": \"https://b%C3%BCcher.example/article\", \"highlight\": \"h\"},"
+                + "{\"title\": \"Punycode\", \"url\": \"https://xn--bcher-kva.example/article\", \"highlight\": \"h\"}]}}";
 
         List<WebSearchOrganicResult> results =
                 engineBuilder().build().search("What is LangChain4j?").results();
 
-        assertThat(results).extracting(WebSearchOrganicResult::title).containsExactly("Bücher");
-        // Usable by Java HTTP clients: the host is converted to its ASCII (punycode) form.
+        assertThat(results).extracting(WebSearchOrganicResult::title).containsExactly("Punycode");
         assertThat(results.get(0).url().getHost()).isEqualTo("xn--bcher-kva.example");
-        assertThat(results.get(0).url().getPath()).isEqualTo("/article");
     }
 
     @Test
