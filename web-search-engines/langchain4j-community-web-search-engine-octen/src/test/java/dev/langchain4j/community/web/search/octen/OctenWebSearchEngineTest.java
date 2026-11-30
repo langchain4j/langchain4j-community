@@ -242,7 +242,8 @@ class OctenWebSearchEngineTest {
                 .results();
 
         assertThat(results).hasSize(1);
-        assertThat(results.get(0).content()).isEqualTo("Welcome!\nThe goal of LangChain4j is to simplify integrating LLMs");
+        assertThat(results.get(0).content())
+                .isEqualTo("Welcome!\nThe goal of LangChain4j is to simplify integrating LLMs");
     }
 
     @Test

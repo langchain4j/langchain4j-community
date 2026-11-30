@@ -120,9 +120,8 @@ public class OctenWebSearchEngine implements WebSearchEngine {
             throw new LangChain4jException("Octen search failed: empty response");
         }
         if (response.getCode() != null && response.getCode() != 0) {
-            String requestId = isNullOrBlank(response.getRequestId())
-                    ? ""
-                    : " (request_id: " + response.getRequestId() + ")";
+            String requestId =
+                    isNullOrBlank(response.getRequestId()) ? "" : " (request_id: " + response.getRequestId() + ")";
             throw new LangChain4jException("Octen search failed: "
                     + (isNullOrBlank(response.getMsg()) ? "unknown error" : response.getMsg()) + requestId);
         }
@@ -147,8 +146,7 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         Map<String, Object> information = isNullOrBlank(response.getRequestId())
                 ? Collections.emptyMap()
                 : Map.of("request_id", response.getRequestId());
-        return WebSearchResults.from(
-                WebSearchInformationResult.from((long) results.size(), 1, information), results);
+        return WebSearchResults.from(WebSearchInformationResult.from((long) results.size(), 1, information), results);
     }
 
     private static Map<String, String> metadata(OctenSearchResult result) {
