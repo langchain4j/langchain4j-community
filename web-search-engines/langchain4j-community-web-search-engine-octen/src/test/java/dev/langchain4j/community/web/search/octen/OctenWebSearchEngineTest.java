@@ -8,6 +8,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.exception.LangChain4jException;
+import dev.langchain4j.http.client.HttpClient;
+import dev.langchain4j.http.client.HttpClientBuilder;
+import dev.langchain4j.http.client.HttpRequest;
+import dev.langchain4j.http.client.SuccessfulHttpResponse;
+import dev.langchain4j.http.client.sse.ServerSentEventListener;
+import dev.langchain4j.http.client.sse.ServerSentEventParser;
 import dev.langchain4j.internal.SecretMasking;
 import dev.langchain4j.web.search.WebSearchOrganicResult;
 import dev.langchain4j.web.search.WebSearchRequest;
@@ -19,6 +25,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -311,6 +318,68 @@ class OctenWebSearchEngineTest {
         CompletableFuture<WebSearchResults> future = engineBuilder().build().searchAsync(null);
 
         assertThat(future).isCompletedExceptionally();
+    }
+
+    @Test
+    void searchAsync_reports_an_error_thrown_during_setup_through_the_future() {
+        // An Error, not only a RuntimeException, from request setup must reach the future.
+        OctenWebSearchEngine engine =
+                engineBuilder().httpClientBuilder(new ErrorHttpClientBuilder()).build();
+
+        CompletableFuture<WebSearchResults> future = engine.searchAsync(WebSearchRequest.from("What is LangChain4j?"));
+
+        assertThat(future).isCompletedExceptionally();
+    }
+
+    private static class ErrorHttpClient implements HttpClient {
+
+        @Override
+        public SuccessfulHttpResponse execute(HttpRequest request) {
+            throw new AssertionError("setup failed");
+        }
+
+        @Override
+        public CompletableFuture<SuccessfulHttpResponse> executeAsync(HttpRequest request) {
+            throw new AssertionError("setup failed");
+        }
+
+        @Override
+        public void execute(HttpRequest request, ServerSentEventParser parser, ServerSentEventListener listener) {
+            throw new AssertionError("setup failed");
+        }
+    }
+
+    private static class ErrorHttpClientBuilder implements HttpClientBuilder {
+
+        private Duration connectTimeout;
+        private Duration readTimeout;
+
+        @Override
+        public Duration connectTimeout() {
+            return connectTimeout;
+        }
+
+        @Override
+        public HttpClientBuilder connectTimeout(Duration timeout) {
+            this.connectTimeout = timeout;
+            return this;
+        }
+
+        @Override
+        public Duration readTimeout() {
+            return readTimeout;
+        }
+
+        @Override
+        public HttpClientBuilder readTimeout(Duration timeout) {
+            this.readTimeout = timeout;
+            return this;
+        }
+
+        @Override
+        public HttpClient build() {
+            return new ErrorHttpClient();
+        }
     }
 
     @Test
