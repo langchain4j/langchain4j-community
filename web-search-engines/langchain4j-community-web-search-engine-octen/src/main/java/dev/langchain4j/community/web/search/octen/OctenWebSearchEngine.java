@@ -150,7 +150,7 @@ public class OctenWebSearchEngine implements WebSearchEngine {
                     continue;
                 }
                 URI url = UriUtils.createUriSafely(result.getUrl());
-                if (url == null) {
+                if (!isWebUrl(url)) {
                     continue;
                 }
                 results.add(WebSearchOrganicResult.from(
@@ -165,6 +165,13 @@ public class OctenWebSearchEngine implements WebSearchEngine {
                 ? Collections.emptyMap()
                 : Map.of("request_id", response.getRequestId());
         return WebSearchResults.from(WebSearchInformationResult.from((long) results.size(), 1, information), results);
+    }
+
+    private static boolean isWebUrl(URI url) {
+        // A source without an origin (such as "/article") is useless to a reader of the results.
+        return url != null
+                && ("http".equalsIgnoreCase(url.getScheme()) || "https".equalsIgnoreCase(url.getScheme()))
+                && !isNullOrBlank(url.getHost());
     }
 
     private static Map<String, String> metadata(OctenSearchResult result) {

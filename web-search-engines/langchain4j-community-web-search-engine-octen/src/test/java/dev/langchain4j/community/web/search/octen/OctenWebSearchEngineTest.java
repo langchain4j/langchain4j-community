@@ -255,6 +255,20 @@ class OctenWebSearchEngineTest {
     }
 
     @Test
+    void should_skip_results_without_an_absolute_web_url() {
+        responseBody = "{\"code\": 0, \"request_id\": \"r\", \"data\": {\"results\": ["
+                + "{\"title\": \"Relative\", \"url\": \"/article\", \"highlight\": \"h\"},"
+                + "{\"title\": \"No host\", \"url\": \"https:///path\", \"highlight\": \"h\"},"
+                + "{\"title\": \"Other scheme\", \"url\": \"ftp://example.com/file\", \"highlight\": \"h\"},"
+                + "{\"title\": \"LangChain4j\", \"url\": \"https://docs.langchain4j.dev\", \"highlight\": \"h\"}]}}";
+
+        List<WebSearchOrganicResult> results =
+                engineBuilder().build().search("What is LangChain4j?").results();
+
+        assertThat(results).extracting(WebSearchOrganicResult::title).containsExactly("LangChain4j");
+    }
+
+    @Test
     void should_map_full_content_to_content() {
         responseBody = FULL_CONTENT_RESPONSE;
 
