@@ -73,12 +73,10 @@ class XinferenceImageModelIT extends AbstractXinferenceImageModelInfrastructure 
                 .kwargs(toJson(KW_ARGS))
                 .negativePrompt(NEGATIVE_PROMPT)
                 .build();
-        final Image sourceImage = Image.builder()
-                .url("https://pub-1fb693cb11cc46b2b2f656f51e015a2c.r2.dev/dog.png")
-                .build();
-        final Image maskImage = Image.builder()
-                .url("https://pub-1fb693cb11cc46b2b2f656f51e015a2c.r2.dev/dog.png")
-                .build();
+        final Image sourceImage =
+                Image.builder().base64Data(multimodalImageData("/dog.png")).build();
+        final Image maskImage =
+                Image.builder().base64Data(multimodalImageData("/dog.png")).build();
         final Response<Image> response =
                 model.edit(sourceImage, maskImage, "Face of a yellow cat, high resolution, sitting on a park bench");
         assertThat(response.content().url()).isNotNull();
