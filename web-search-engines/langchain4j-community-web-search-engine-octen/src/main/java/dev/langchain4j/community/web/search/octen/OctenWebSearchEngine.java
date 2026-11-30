@@ -105,7 +105,13 @@ public class OctenWebSearchEngine implements WebSearchEngine {
      */
     @Override
     public CompletableFuture<WebSearchResults> searchAsync(WebSearchRequest webSearchRequest) {
-        CompletableFuture<OctenSearchResponse> searchFuture = client.searchAsync(toOctenRequest(webSearchRequest));
+        CompletableFuture<OctenSearchResponse> searchFuture;
+        try {
+            searchFuture = client.searchAsync(toOctenRequest(webSearchRequest));
+        } catch (RuntimeException e) {
+            // The WebSearchEngine contract: never throw, report every failure through the future.
+            return CompletableFuture.failedFuture(e);
+        }
         CompletableFuture<WebSearchResults> result = searchFuture.thenApply(OctenWebSearchEngine::toWebSearchResults);
         propagateCancellation(result, searchFuture);
         return result;

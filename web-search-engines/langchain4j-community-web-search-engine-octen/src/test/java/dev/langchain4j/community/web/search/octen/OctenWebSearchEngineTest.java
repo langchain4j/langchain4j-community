@@ -305,6 +305,15 @@ class OctenWebSearchEngineTest {
     }
 
     @Test
+    void searchAsync_reports_an_invalid_request_through_the_future() {
+        // WebSearchEngine#searchAsync: "must not throw ... every failure ... completes the returned future
+        // exceptionally".
+        CompletableFuture<WebSearchResults> future = engineBuilder().build().searchAsync(null);
+
+        assertThat(future).isCompletedExceptionally();
+    }
+
+    @Test
     @Timeout(20)
     void searchAsync_cancellation_aborts_the_in_flight_http_call() throws Exception {
         try (ServerSocket silentServer = new ServerSocket(0)) {
