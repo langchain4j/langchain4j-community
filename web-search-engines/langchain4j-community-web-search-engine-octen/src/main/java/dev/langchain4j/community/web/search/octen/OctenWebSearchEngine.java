@@ -60,8 +60,8 @@ public class OctenWebSearchEngine implements WebSearchEngine {
                 builder.logResponses);
         this.resultType = builder.resultType;
         this.timeRange = builder.timeRange;
-        this.includeDomains = builder.includeDomains;
-        this.excludeDomains = builder.excludeDomains;
+        this.includeDomains = builder.includeDomains == null ? null : List.copyOf(builder.includeDomains);
+        this.excludeDomains = builder.excludeDomains == null ? null : List.copyOf(builder.excludeDomains);
         this.includeFullContent = builder.includeFullContent;
     }
 
@@ -119,10 +119,13 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         if (response == null) {
             throw new LangChain4jException("Octen search failed: empty response");
         }
+        String requestId =
+                isNullOrBlank(response.getRequestId()) ? "" : " (request_id: " + response.getRequestId() + ")";
+        if (response.getCode() == null && response.getData() == null) {
+            throw new LangChain4jException("Octen search failed: unexpected response" + requestId);
+        }
         if (response.getCode() != null && response.getCode() != 0) {
-            String requestId =
-                    isNullOrBlank(response.getRequestId()) ? "" : " (request_id: " + response.getRequestId() + ")";
-            throw new LangChain4jException("Octen search failed: "
+            throw new LangChain4jException("Octen search failed (code " + response.getCode() + "): "
                     + (isNullOrBlank(response.getMsg()) ? "unknown error" : response.getMsg()) + requestId);
         }
         List<WebSearchOrganicResult> results = new ArrayList<>();

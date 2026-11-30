@@ -12,21 +12,14 @@ import dev.langchain4j.web.search.WebSearchResults;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
+@EnabledIfEnvironmentVariable(named = "OCTEN_API_KEY", matches = ".+")
 class OctenWebSearchEngineIT extends WebSearchEngineIT {
 
     private static final int MAX_RESULTS = 3;
     private static final String OCTEN_API_KEY = System.getenv("OCTEN_API_KEY");
-
-    @BeforeAll
-    static void checkApiKey() {
-        Assumptions.assumeTrue(
-                OCTEN_API_KEY != null && !OCTEN_API_KEY.isBlank(),
-                "Skipping Octen integration tests: OCTEN_API_KEY is not set");
-    }
 
     private final WebSearchEngine webSearchEngine = OctenWebSearchEngine.builder()
             .apiKey(OCTEN_API_KEY)
@@ -76,6 +69,26 @@ class OctenWebSearchEngineIT extends WebSearchEngineIT {
 
         assertThat(results.results()).isNotEmpty();
         results.results().forEach(result -> assertThat(result.url().getHost()).endsWith("github.com"));
+    }
+
+    @Test
+    void should_accept_all_options() {
+        WebSearchResults results = OctenWebSearchEngine.builder()
+                .apiKey(OCTEN_API_KEY)
+                .resultType("dynamic")
+                .timeRange("week")
+                .excludeDomains(List.of("github.com"))
+                .timeout(Duration.ofSeconds(60))
+                .build()
+                .search(WebSearchRequest.builder()
+                        .searchTerms("LangChain4j")
+                        .maxResults(MAX_RESULTS)
+                        .language("en")
+                        .safeSearch(false)
+                        .build());
+
+        assertThat(results.results()).isNotEmpty().hasSizeLessThanOrEqualTo(MAX_RESULTS);
+        results.results().forEach(result -> assertThat(result.url().getHost()).doesNotEndWith("github.com"));
     }
 
     @Test

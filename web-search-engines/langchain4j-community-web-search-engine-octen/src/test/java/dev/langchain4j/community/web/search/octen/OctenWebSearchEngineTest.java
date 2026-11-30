@@ -19,6 +19,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -136,17 +137,7 @@ class OctenWebSearchEngineTest {
 
         assertThat(requestPath.get()).isEqualTo("/search");
         assertThat(requestApiKey.get()).isEqualTo("test-key");
-        assertThat(requestBody.get())
-                .contains("\"query\":\"What is LangChain4j?\"")
-                .contains("\"safesearch\":\"strict\"")
-                .doesNotContain("count")
-                .doesNotContain("language")
-                .doesNotContain("result_type")
-                .doesNotContain("time_range")
-                .doesNotContain("include_domains")
-                .doesNotContain("exclude_domains")
-                .doesNotContain("full_content")
-                .doesNotContain("test-key");
+        assertThat(requestBody.get()).isEqualTo("{\"query\":\"What is LangChain4j?\",\"safesearch\":\"strict\"}");
     }
 
     @Test
@@ -189,11 +180,7 @@ class OctenWebSearchEngineTest {
                         .additionalParams(Map.of("foo", "bar"))
                         .build());
 
-        assertThat(requestBody.get())
-                .doesNotContain("Germany")
-                .doesNotContain("page")
-                .doesNotContain("index")
-                .doesNotContain("foo");
+        assertThat(requestBody.get()).isEqualTo("{\"query\":\"What is LangChain4j?\",\"safesearch\":\"strict\"}");
     }
 
     @Test
@@ -252,6 +239,7 @@ class OctenWebSearchEngineTest {
 
         assertThatThrownBy(() -> engineBuilder().build().search("What is LangChain4j?"))
                 .isInstanceOf(LangChain4jException.class)
+                .hasMessageContaining("code 1001")
                 .hasMessageContaining("some error")
                 .hasMessageContaining("r-1")
                 .satisfies(e -> assertThat(e.getMessage()).doesNotContain("test-key"));
@@ -325,5 +313,71 @@ class OctenWebSearchEngineTest {
 
             assertThat(clientDisconnected.get(5, SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    void should_not_be_affected_by_changes_to_domain_lists_after_build() {
+        List<String> includeDomains = new ArrayList<>(List.of("github.com"));
+        List<String> excludeDomains = new ArrayList<>(List.of("example.com"));
+        OctenWebSearchEngine engine = engineBuilder()
+                .includeDomains(includeDomains)
+                .excludeDomains(excludeDomains)
+                .build();
+
+        includeDomains.add("example.org");
+        excludeDomains.clear();
+        engine.search("What is LangChain4j?");
+
+        assertThat(requestBody.get())
+                .contains("\"include_domains\":[\"github.com\"]")
+                .contains("\"exclude_domains\":[\"example.com\"]");
+    }
+
+    @Test
+    void should_pass_max_results_through_without_clamping() {
+        OctenWebSearchEngine engine = engineBuilder().build();
+
+        engine.search(WebSearchRequest.from("What is LangChain4j?", 101));
+        assertThat(requestBody.get()).contains("\"count\":101");
+
+        engine.search(WebSearchRequest.from("What is LangChain4j?", 0));
+        assertThat(requestBody.get()).contains("\"count\":0");
+    }
+
+    @Test
+    void should_surface_octen_message_on_invalid_params() {
+        responseStatus = 400;
+        // body of a /search request with count 101
+        responseBody = "{\"code\":400,\"msg\":\"Invalid params. Param count must be at most 100\","
+                + "\"request_id\":\"20261130032526709JEWLXRO2ZF\"}";
+
+        assertThatThrownBy(() -> engineBuilder().build().search(WebSearchRequest.from("x", 101)))
+                .isInstanceOf(HttpException.class)
+                .hasMessageContaining("Param count must be at most 100")
+                .satisfies(e -> assertThat(((HttpException) e).statusCode()).isEqualTo(400));
+    }
+
+    @Test
+    void should_map_authors_to_metadata() {
+        responseBody = "{\"code\": 0, \"request_id\": \"r\", \"data\": {\"results\": ["
+                + "{\"title\": \"Artificial intelligence (AI)\", \"url\": \"https://www.britannica.com/technology/artificial-intelligence\","
+                + " \"highlight\": \"Artificial intelligence\", \"full_content\": \"\","
+                + " \"authors\": \"B.J. Copeland\", \"time_published\": \"2026-11-18T08:20:00Z\"}]}}";
+
+        List<WebSearchOrganicResult> results =
+                engineBuilder().build().search("What is AI?").results();
+
+        assertThat(results.get(0).metadata())
+                .containsExactlyInAnyOrderEntriesOf(
+                        Map.of("authors", "B.J. Copeland", "time_published", "2026-11-18T08:20:00Z"));
+    }
+
+    @Test
+    void should_fail_on_unexpected_response() {
+        responseBody = "{}";
+
+        assertThatThrownBy(() -> engineBuilder().build().search("What is LangChain4j?"))
+                .isInstanceOf(LangChain4jException.class)
+                .hasMessageContaining("unexpected response");
     }
 }
