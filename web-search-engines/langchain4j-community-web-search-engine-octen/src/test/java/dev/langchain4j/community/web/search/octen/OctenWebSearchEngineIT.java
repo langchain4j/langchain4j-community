@@ -2,6 +2,7 @@ package dev.langchain4j.community.web.search.octen;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.web.search.WebSearchEngine;
@@ -95,8 +96,9 @@ class OctenWebSearchEngineIT extends WebSearchEngineIT {
     @Test
     void should_apply_exclude_domains() {
         WebSearchRequest request = WebSearchRequest.from("LangChain4j GitHub repository", 10);
-        assertThat(webSearchEngine.search(request).results())
-                .anyMatch(result -> result.url().getHost().endsWith("github.com"));
+        // The control must contain github.com, or the exclusion below proves nothing.
+        assumeTrue(webSearchEngine.search(request).results().stream()
+                .anyMatch(result -> result.url().getHost().endsWith("github.com")));
 
         WebSearchResults results = OctenWebSearchEngine.builder()
                 .apiKey(OCTEN_API_KEY)

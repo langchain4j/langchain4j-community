@@ -121,7 +121,13 @@ class OctenWebSearchEngineTest {
     @Test
     void should_reject_api_key_with_control_characters_without_echoing_it() {
         // A key read from an untrimmed secret file; the JDK client would put it in its exception message.
-        for (String key : List.of("secret-api-key\n", "secret\r\napi-key", "secret\u0000key")) {
+        for (String key : List.of(
+                "secret-api-key\n",
+                "secret\r\napi-key",
+                "secret\u0000key",
+                "secret\u200Bkey",
+                "secret-kéy",
+                "secret key")) {
             assertThatThrownBy(() -> OctenWebSearchEngine.withApiKey(key))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("apiKey")

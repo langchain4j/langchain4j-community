@@ -67,9 +67,10 @@ public class OctenWebSearchEngine implements WebSearchEngine {
 
     private static String checkApiKey(String apiKey) {
         ensureNotBlank(apiKey, "apiKey");
-        // The JDK HTTP client echoes an invalid header value in its exception message.
-        if (apiKey.chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
-            throw new IllegalArgumentException("apiKey must not contain control characters such as line breaks");
+        // The JDK HTTP client echoes an invalid header value in its exception message, so only
+        // visible ASCII is accepted; a pasted line break or zero-width space fails here instead.
+        if (apiKey.chars().anyMatch(c -> c < 0x21 || c > 0x7e)) {
+            throw new IllegalArgumentException("apiKey must contain only visible ASCII characters");
         }
         return apiKey;
     }
