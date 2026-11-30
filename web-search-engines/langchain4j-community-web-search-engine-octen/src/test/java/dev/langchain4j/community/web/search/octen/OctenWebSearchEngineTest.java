@@ -277,6 +277,9 @@ class OctenWebSearchEngineTest {
                 engineBuilder().build().search("What is LangChain4j?").results();
 
         assertThat(results).extracting(WebSearchOrganicResult::title).containsExactly("Bücher");
+        // Usable by Java HTTP clients: the host is converted to its ASCII (punycode) form.
+        assertThat(results.get(0).url().getHost()).isEqualTo("xn--bcher-kva.example");
+        assertThat(results.get(0).url().getPath()).isEqualTo("/article");
     }
 
     @Test

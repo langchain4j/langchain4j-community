@@ -15,6 +15,7 @@ import dev.langchain4j.web.search.WebSearchInformationResult;
 import dev.langchain4j.web.search.WebSearchOrganicResult;
 import dev.langchain4j.web.search.WebSearchRequest;
 import dev.langchain4j.web.search.WebSearchResults;
+import java.net.IDN;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -149,8 +150,8 @@ public class OctenWebSearchEngine implements WebSearchEngine {
                 if (result == null || isNullOrBlank(result.getTitle())) {
                     continue;
                 }
-                URI url = UriUtils.createUriSafely(result.getUrl());
-                if (!isWebUrl(url)) {
+                URI url = toWebUri(result.getUrl());
+                if (url == null) {
                     continue;
                 }
                 results.add(WebSearchOrganicResult.from(
@@ -167,12 +168,37 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         return WebSearchResults.from(WebSearchInformationResult.from((long) results.size(), 1, information), results);
     }
 
-    private static boolean isWebUrl(URI url) {
-        // A source without an origin (such as "/article") is useless to a reader of the results.
-        return url != null
-                && ("http".equalsIgnoreCase(url.getScheme()) || "https".equalsIgnoreCase(url.getScheme()))
-                // getHost() is null for a Unicode hostname such as bücher.example; the authority still has it.
-                && (!isNullOrBlank(url.getHost()) || !isNullOrBlank(url.getRawAuthority()));
+    /**
+     * Returns the URL as an absolute http(s) URI with a parsed host, or {@code null}. A Unicode host such as
+     * {@code bücher.example} is converted to ASCII so Java HTTP clients can use the URI.
+     */
+    static URI toWebUri(String raw) {
+        URI uri = UriUtils.createUriSafely(raw);
+        if (uri == null || !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
+            return null;
+        }
+        if (uri.getHost() == null && !isNullOrBlank(uri.getRawAuthority())) {
+            String authority = uri.getRawAuthority();
+            int at = authority.lastIndexOf('@');
+            String userInfo = authority.substring(0, at + 1);
+            String hostPort = authority.substring(at + 1);
+            int colon = hostPort.lastIndexOf(':');
+            String host = colon >= 0 ? hostPort.substring(0, colon) : hostPort;
+            String port = colon >= 0 ? hostPort.substring(colon) : "";
+            try {
+                String ascii = IDN.toASCII(host, IDN.ALLOW_UNASSIGNED);
+                String text = uri.toString();
+                int start = text.indexOf(authority);
+                uri = UriUtils.createUriSafely(text.substring(0, start)
+                        + userInfo
+                        + ascii
+                        + port
+                        + text.substring(start + authority.length()));
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        return uri != null && !isNullOrBlank(uri.getHost()) ? uri : null;
     }
 
     private static Map<String, String> metadata(OctenSearchResult result) {
