@@ -29,6 +29,7 @@
 
         <module>langchain4j-community-core</module>
         <module>langchain4j-community-prompt-repetition</module>
+        <module>langchain4j-community-outputgate</module>
 
         <!-- LangChain4j Community Bill of Materials POM -->
         <module>langchain4j-community-bom</module>
@@ -83,6 +84,8 @@
         <module>web-search-engines/langchain4j-community-web-search-engine-firecrawl</module>
         <module>web-search-engines/langchain4j-community-web-search-engine-serpapi</module>
         <module>web-search-engines/langchain4j-community-web-search-engine-deepseek</module>
+        <module>web-search-engines/langchain4j-community-web-search-engine-sofya</module>
+        <module>web-search-engines/langchain4j-community-web-search-engine-keenable</module>
         <module>web-search-engines/langchain4j-community-web-search-engine-olostep</module>
 
         <!-- Integration of document loaders -->
@@ -114,6 +117,7 @@
         <module>tools/langchain4j-community-tool-live-tennis</module>
         <module>tools/langchain4j-community-tool-salt</module>
         <module>tools/langchain4j-community-tool-darkmoon</module>
+        <module>tools/langchain4j-community-tool-datacircle</module>
 
         <!-- Spring Boot Starters -->
         <module>spring-boot-starters</module>
@@ -317,7 +321,7 @@
             <extension>
                 <groupId>io.github.gitflow-incremental-builder</groupId>
                 <artifactId>gitflow-incremental-builder</artifactId>
-                <version>4.7.0</version>
+                <version>4.8.1</version>
             </extension>
         </extensions>
     </build>
