@@ -13,8 +13,8 @@
     <packaging>pom</packaging>
 
     <name>LangChain4j :: Community</name>
-    <description>Parent POM for langchain4j-community submodules</description>
-    <url>https://github.com/langchain4j/langchain4j-community</url>
+    <description>${project.name}</description>
+    <url>https://github.com/langchain4j/langchain4j-community/tree/main</url>
 
     <licenses>
         <license>
@@ -128,7 +128,7 @@
     <scm>
         <connection>scm:git:git://github.com/langchain4j/langchain4j-community.git</connection>
         <developerConnection>scm:git:git@github.com:langchain4j/langchain4j-community.git</developerConnection>
-        <url>https://github.com/langchain4j/langchain4j-community</url>
+        <url>https://github.com/langchain4j/langchain4j-community/tree/main</url>
     </scm>
 
     <properties>

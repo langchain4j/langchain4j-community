@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-model-registry</artifactId>
     <name>LangChain4j :: Community :: Integration :: Model Registry</name>
+    <description>Model registry for LangChain4j: look up model providers and models with their prices, limits and modalities, from the models.dev catalog</description>
 
     <dependencies>
 

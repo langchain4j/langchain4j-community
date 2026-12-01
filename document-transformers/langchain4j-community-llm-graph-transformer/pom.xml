@@ -11,6 +11,7 @@
     <artifactId>langchain4j-community-llm-graph-transformer</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Graph Transformer :: LLM</name>
+    <description>Graph transformer for LangChain4j: extracts nodes and relationships from documents with an LLM</description>
 
     <dependencies>
 

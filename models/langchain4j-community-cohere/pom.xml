@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-cohere</artifactId>
     <name>Langchain4j :: Community :: Integration :: Cohere</name>
+    <description>Cohere chat and audio transcription models for LangChain4j</description>
 
     <dependencies>
 

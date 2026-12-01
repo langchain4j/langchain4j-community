@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-valkey</artifactId>
     <name>LangChain4j :: Community :: Integration :: Valkey</name>
+    <description>Valkey embedding store for LangChain4j</description>
 
     <licenses>
         <license>

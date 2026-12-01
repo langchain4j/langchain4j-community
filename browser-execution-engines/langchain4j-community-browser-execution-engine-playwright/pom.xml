@@ -11,6 +11,7 @@
 
     <artifactId>langchain4j-community-browser-execution-engine-playwright</artifactId>
     <name>LangChain4j :: Community :: Browser Execution Engine :: Playwright</name>
+    <description>Browser execution engine for LangChain4j based on Playwright</description>
 
     <properties>
         <playwright.version>1.63.0</playwright.version>

@@ -13,6 +13,7 @@
     <packaging>jar</packaging>
 
     <name>LangChain4j :: Community :: Integration :: Serply</name>
+    <description>Serply web search engine for LangChain4j</description>
 
     <licenses>
         <license>

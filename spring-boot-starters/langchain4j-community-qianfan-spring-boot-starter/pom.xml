@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-qianfan-spring-boot-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot starter :: Qianfan</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community Qianfan integration: configures Qianfan models from application properties</description>
 
     <licenses>
         <license>

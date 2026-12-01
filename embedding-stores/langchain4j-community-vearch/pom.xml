@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-vearch</artifactId>
     <name>LangChain4j :: Community :: Integration :: Vearch</name>
+    <description>Vearch embedding store for LangChain4j</description>
 
     <properties>
         <skipVearchITs>${skipITs}</skipVearchITs>

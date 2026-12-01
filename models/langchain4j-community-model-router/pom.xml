@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-model-router</artifactId>
     <name>LangChain4j :: Community :: Models :: ModelRouter</name>
+    <description>Chat model router for LangChain4j: sends each request to one of several chat models, chosen by a routing strategy, with failover</description>
 
     <dependencies>
 

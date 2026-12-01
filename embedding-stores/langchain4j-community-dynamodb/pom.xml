@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-dynamodb</artifactId>
     <name>LangChain4j :: Community :: Integration :: Amazon DynamoDB</name>
+    <description>Amazon DynamoDB embedding store for LangChain4j</description>
 
     <properties>
         <!--

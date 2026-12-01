@@ -11,6 +11,7 @@
     <artifactId>langchain4j-community-document-loader-confluence</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Document loader :: Confluence</name>
+    <description>Confluence document loader for LangChain4j: loads Confluence pages as documents</description>
 
     <licenses>
         <license>

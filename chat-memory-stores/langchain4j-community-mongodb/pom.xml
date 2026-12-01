@@ -11,6 +11,7 @@
 
     <artifactId>langchain4j-community-mongodb</artifactId>
     <name>LangChain4j :: Community :: Integration :: MongoDB</name>
+    <description>MongoDB chat memory store for LangChain4j</description>
 
     <properties>
         <mongodb-client.version>5.13.0</mongodb-client.version>

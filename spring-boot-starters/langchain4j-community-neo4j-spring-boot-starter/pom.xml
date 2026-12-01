@@ -9,6 +9,7 @@
 
     <artifactId>langchain4j-community-neo4j-spring-boot-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot starter :: Neo4j</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community Neo4j integration: configures a Neo4j embedding store from application properties</description>
 
     <licenses>
         <license>

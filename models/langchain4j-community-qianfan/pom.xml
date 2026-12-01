@@ -11,6 +11,7 @@
 
     <artifactId>langchain4j-community-qianfan</artifactId>
     <name>LangChain4j :: Community :: Integration :: Qianfan</name>
+    <description>Baidu Qianfan chat and embedding models for LangChain4j</description>
 
     <licenses>
         <license>

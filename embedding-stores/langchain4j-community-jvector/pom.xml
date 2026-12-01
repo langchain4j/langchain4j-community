@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-jvector</artifactId>
     <name>LangChain4j :: Community :: Integration :: JVector</name>
+    <description>JVector embedding store for LangChain4j: an embedded vector index in pure Java</description>
 
     <dependencies>
         <dependency>

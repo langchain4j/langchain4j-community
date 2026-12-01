@@ -12,6 +12,7 @@
     <artifactId>langchain4j-community-document-loader-gitlab</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Document loader :: GitLab</name>
+    <description>GitLab document loader for LangChain4j: loads files from a GitLab repository as documents</description>
 
     <dependencies>
         <dependency>
