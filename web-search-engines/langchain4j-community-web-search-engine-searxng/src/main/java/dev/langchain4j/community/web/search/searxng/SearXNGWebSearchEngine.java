@@ -1,9 +1,11 @@
 package dev.langchain4j.community.web.search.searxng;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
 import static dev.langchain4j.internal.Utils.copyIfNotNull;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
 
+import dev.langchain4j.Experimental;
 import dev.langchain4j.web.search.WebSearchEngine;
 import dev.langchain4j.web.search.WebSearchInformationResult;
 import dev.langchain4j.web.search.WebSearchOrganicResult;
@@ -14,6 +16,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 /**
@@ -85,14 +88,30 @@ public class SearXNGWebSearchEngine implements WebSearchEngine {
 
     @Override
     public WebSearchResults search(WebSearchRequest webSearchRequest) {
-        final SearXNGResponse results = client.search(webSearchRequest);
+        return toWebSearchResults(client.search(webSearchRequest), maxResults(webSearchRequest));
+    }
 
+    /**
+     * Non-blocking counterpart of {@link #search(WebSearchRequest)}. Cancelling the returned future
+     * cancels the in-flight HTTP request on a best-effort basis.
+     */
+    @Experimental
+    @Override
+    public CompletableFuture<WebSearchResults> searchAsync(WebSearchRequest webSearchRequest) {
+        CompletableFuture<SearXNGResponse> searchFuture = client.searchAsync(webSearchRequest);
+        CompletableFuture<WebSearchResults> result =
+                searchFuture.thenApply(response -> toWebSearchResults(response, maxResults(webSearchRequest)));
+        propagateCancellation(result, searchFuture);
+        return result;
+    }
+
+    private static WebSearchResults toWebSearchResults(SearXNGResponse results, int maxResults) {
         return WebSearchResults.from(
                 WebSearchInformationResult.from(results.getNumberOfResults()),
                 results.getResults().stream()
                         .filter(SearXNGWebSearchEngine::includeResult)
                         .map(SearXNGWebSearchEngine::toWebSearchOrganicResult)
-                        .limit(maxResults(webSearchRequest))
+                        .limit(maxResults)
                         .collect(Collectors.toList()));
     }
 
