@@ -15,7 +15,9 @@ class OlostepSearchRequest {
         this.limit = builder.limit;
         this.includeDomains = builder.includeDomains;
         this.excludeDomains = builder.excludeDomains;
-        this.scrapeOptions = Boolean.TRUE.equals(builder.scrapeContent) ? ScrapeOptions.MARKDOWN : null;
+        this.scrapeOptions = Boolean.TRUE.equals(builder.scrapeContent)
+                ? new ScrapeOptions(List.of("markdown"), builder.scrapeTimeoutSeconds)
+                : null;
     }
 
     static Builder builder() {
@@ -44,16 +46,23 @@ class OlostepSearchRequest {
 
     static class ScrapeOptions {
 
-        static final ScrapeOptions MARKDOWN = new ScrapeOptions(List.of("markdown"));
-
         private final List<String> formats;
+        private final Integer timeout;
 
-        ScrapeOptions(List<String> formats) {
+        ScrapeOptions(List<String> formats, Integer timeout) {
             this.formats = formats;
+            this.timeout = timeout;
         }
 
         public List<String> getFormats() {
             return formats;
+        }
+
+        /**
+         * Server-side budget in seconds for the whole scrape phase, {@code null} keeps the Olostep default.
+         */
+        public Integer getTimeout() {
+            return timeout;
         }
     }
 
@@ -63,6 +72,7 @@ class OlostepSearchRequest {
         private List<String> includeDomains;
         private List<String> excludeDomains;
         private Boolean scrapeContent;
+        private Integer scrapeTimeoutSeconds;
 
         Builder query(String query) {
             this.query = query;
@@ -86,6 +96,11 @@ class OlostepSearchRequest {
 
         Builder scrapeContent(Boolean scrapeContent) {
             this.scrapeContent = scrapeContent;
+            return this;
+        }
+
+        Builder scrapeTimeoutSeconds(Integer scrapeTimeoutSeconds) {
+            this.scrapeTimeoutSeconds = scrapeTimeoutSeconds;
             return this;
         }
 

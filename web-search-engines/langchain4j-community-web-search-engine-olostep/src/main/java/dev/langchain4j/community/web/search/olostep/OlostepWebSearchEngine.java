@@ -21,6 +21,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Represents Olostep Search API as a {@code WebSearchEngine}.
@@ -31,29 +33,41 @@ import java.util.concurrent.CompletableFuture;
  * <br>
  * When {@link Builder#scrapeContent(Boolean)} is set to {@code true}, Olostep also scrapes each result and its
  * content appears as Markdown in the {@link WebSearchOrganicResult#content()} field. Scraping uses additional
- * credits and takes longer, so the default timeout is raised to 90 seconds in that case. Olostep allows the
- * scrape phase 25 seconds by default, but a whole search-and-scrape request can take close to a minute under
- * load. A result whose page could not be scraped in time keeps {@link WebSearchOrganicResult#content()}
- * {@code null}.
- * <br>
- * {@link WebSearchRequest#maxResults()} is sent as the {@code limit}, which Olostep accepts between 1 and 25,
- * so values outside that range are clamped to it. When it is not set, Olostep returns up to 12 results.
+ * credits and takes longer. Two separate timeouts apply:
+ * <ul>
+ *     <li>the <b>scrape timeout</b> ({@link Builder#scrapeTimeout(Duration)}) is the server-side budget Olostep
+ *     gives the whole scrape phase, 1 to 60 seconds, 25 seconds by default. A result whose page was not scraped
+ *     within it keeps {@link WebSearchOrganicResult#content()} {@code null};</li>
+ *     <li>the <b>request timeout</b> ({@link Builder#timeout(Duration)}) is the client HTTP connect and read
+ *     timeout for the whole call. It defaults to 30 seconds, or 90 seconds when content is scraped, so it covers
+ *     the search plus the longest scrape phase.</li>
+ * </ul>
+ * {@link WebSearchRequest#maxResults()} is sent as the {@code limit}, which Olostep accepts between 1 and 25.
+ * Values outside that range are clamped to it rather than rejected, as the Brave engine does, so a generic
+ * caller such as a content retriever keeps working with any {@code maxResults}; the clamping is logged at debug
+ * level. When it is not set, Olostep returns up to 12 results.
  */
 public class OlostepWebSearchEngine implements WebSearchEngine {
+
+    private static final Logger log = LoggerFactory.getLogger(OlostepWebSearchEngine.class);
 
     private static final String DEFAULT_BASE_URL = "https://api.olostep.com";
     private static final Duration DEFAULT_TIMEOUT = ofSeconds(30);
     private static final Duration DEFAULT_SCRAPE_TIMEOUT = ofSeconds(90);
     private static final int MIN_LIMIT = 1;
     private static final int MAX_LIMIT = 25;
+    private static final int MIN_SCRAPE_TIMEOUT_SECONDS = 1;
+    private static final int MAX_SCRAPE_TIMEOUT_SECONDS = 60;
 
     private final OlostepClient client;
     private final List<String> includeDomains;
     private final List<String> excludeDomains;
     private final Boolean scrapeContent;
+    private final Integer scrapeTimeoutSeconds;
 
     private OlostepWebSearchEngine(Builder builder) {
         this.scrapeContent = builder.scrapeContent;
+        this.scrapeTimeoutSeconds = scrapeTimeoutSeconds(builder.scrapeTimeout);
         this.client = new OlostepClient(
                 builder.httpClientBuilder,
                 getOrDefault(builder.baseUrl, DEFAULT_BASE_URL),
@@ -111,11 +125,32 @@ public class OlostepWebSearchEngine implements WebSearchEngine {
                 .includeDomains(includeDomains)
                 .excludeDomains(excludeDomains)
                 .scrapeContent(scrapeContent)
+                .scrapeTimeoutSeconds(scrapeTimeoutSeconds)
                 .build();
     }
 
     private static Integer limit(Integer maxResults) {
-        return maxResults == null ? null : Math.min(Math.max(maxResults, MIN_LIMIT), MAX_LIMIT);
+        if (maxResults == null) {
+            return null;
+        }
+        int limit = Math.min(Math.max(maxResults, MIN_LIMIT), MAX_LIMIT);
+        if (limit != maxResults) {
+            log.debug(
+                    "maxResults {} is outside Olostep's supported range [1, 25], sending limit {}", maxResults, limit);
+        }
+        return limit;
+    }
+
+    private static Integer scrapeTimeoutSeconds(Duration scrapeTimeout) {
+        if (scrapeTimeout == null) {
+            return null;
+        }
+        long seconds = scrapeTimeout.getSeconds();
+        if (seconds < MIN_SCRAPE_TIMEOUT_SECONDS || seconds > MAX_SCRAPE_TIMEOUT_SECONDS) {
+            throw new IllegalArgumentException(
+                    "scrapeTimeout must be between 1 and 60 seconds, but is: " + seconds + "s");
+        }
+        return (int) seconds;
     }
 
     static WebSearchResults toWebSearchResults(OlostepSearchResponse response) {
@@ -126,10 +161,12 @@ public class OlostepWebSearchEngine implements WebSearchEngine {
             for (OlostepSearchResult link : links) {
                 // A result is only useful with a title and a snippet, so incomplete ones are skipped.
                 if (isNullOrBlank(link.getTitle()) || isNullOrBlank(link.getDescription())) {
+                    log.debug("Skipping Olostep result {}: missing title or description", link.getUrl());
                     continue;
                 }
                 URI url = UriUtils.createUriSafely(link.getUrl());
                 if (url == null) {
+                    log.debug("Skipping Olostep result {}: URL could not be parsed", link.getUrl());
                     continue;
                 }
                 // Olostep only returns markdown_content when scraping was requested, and null when a page
@@ -151,6 +188,7 @@ public class OlostepWebSearchEngine implements WebSearchEngine {
         private List<String> includeDomains;
         private List<String> excludeDomains;
         private Boolean scrapeContent;
+        private Duration scrapeTimeout;
         private HttpClientBuilder httpClientBuilder;
         private Boolean logRequests;
         private Boolean logResponses;
@@ -177,7 +215,9 @@ public class OlostepWebSearchEngine implements WebSearchEngine {
         }
 
         /**
-         * @param timeout connect and read timeout, defaults to 30 seconds, or 90 seconds when content is scraped
+         * @param timeout client HTTP connect and read timeout for the whole request, defaults to 30 seconds, or
+         *                90 seconds when content is scraped. This is not the server-side scrape budget, see
+         *                {@link #scrapeTimeout(Duration)}.
          * @return {@link Builder}
          */
         public Builder timeout(Duration timeout) {
@@ -210,6 +250,20 @@ public class OlostepWebSearchEngine implements WebSearchEngine {
          */
         public Builder scrapeContent(Boolean scrapeContent) {
             this.scrapeContent = scrapeContent;
+            return this;
+        }
+
+        /**
+         * @param scrapeTimeout server-side budget Olostep gives the whole scrape phase, sent as
+         *                      {@code scrape_options.timeout}. Must be between 1 and 60 seconds; Olostep uses
+         *                      25 seconds when it is not set. Only applies when {@link #scrapeContent(Boolean)}
+         *                      is {@code true}. Results whose page is not scraped within it have {@code null}
+         *                      content. Keep {@link #timeout(Duration)} above it so the client waits for the
+         *                      response.
+         * @return {@link Builder}
+         */
+        public Builder scrapeTimeout(Duration scrapeTimeout) {
+            this.scrapeTimeout = scrapeTimeout;
             return this;
         }
 
@@ -247,6 +301,15 @@ public class OlostepWebSearchEngine implements WebSearchEngine {
          */
         public OlostepWebSearchEngine build() {
             return new OlostepWebSearchEngine(this);
+        }
+
+        @Override
+        public String toString() {
+            return "OlostepWebSearchEngine.Builder(baseUrl=" + baseUrl + ", apiKey="
+                    + (apiKey == null ? null : "********") + ", timeout=" + timeout + ", includeDomains="
+                    + includeDomains + ", excludeDomains=" + excludeDomains + ", scrapeContent=" + scrapeContent
+                    + ", scrapeTimeout=" + scrapeTimeout + ", logRequests=" + logRequests + ", logResponses="
+                    + logResponses + ")";
         }
     }
 }

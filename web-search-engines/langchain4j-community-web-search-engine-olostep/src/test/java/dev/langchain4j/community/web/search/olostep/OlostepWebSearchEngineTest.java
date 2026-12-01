@@ -1,6 +1,7 @@
 package dev.langchain4j.community.web.search.olostep;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.time.Duration.ofSeconds;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -198,6 +199,37 @@ class OlostepWebSearchEngineTest {
                 .maxResults(0)
                 .build());
         assertThat(requestBody.get()).contains("\"limit\":1");
+    }
+
+    @Test
+    void should_send_scrape_timeout_when_scraping() {
+        engineBuilder().scrapeContent(true).scrapeTimeout(ofSeconds(45)).build().search("What is LangChain4j?");
+
+        assertThat(requestBody.get()).contains("\"scrape_options\":{\"formats\":[\"markdown\"],\"timeout\":45}");
+    }
+
+    @Test
+    void should_not_send_scrape_options_without_scrape_content() {
+        engineBuilder().scrapeTimeout(ofSeconds(45)).build().search("What is LangChain4j?");
+
+        assertThat(requestBody.get()).isEqualTo("{\"query\":\"What is LangChain4j?\"}");
+    }
+
+    @Test
+    void should_reject_scrape_timeout_outside_supported_range() {
+        assertThatThrownBy(() -> engineBuilder().scrapeTimeout(ofSeconds(0)).build())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("scrapeTimeout");
+        assertThatThrownBy(() -> engineBuilder().scrapeTimeout(ofSeconds(61)).build())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("scrapeTimeout");
+    }
+
+    @Test
+    void builder_toString_should_mask_api_key() {
+        String builder = OlostepWebSearchEngine.builder().apiKey("secret-key").toString();
+
+        assertThat(builder).doesNotContain("secret-key").contains("apiKey=********");
     }
 
     @Test
