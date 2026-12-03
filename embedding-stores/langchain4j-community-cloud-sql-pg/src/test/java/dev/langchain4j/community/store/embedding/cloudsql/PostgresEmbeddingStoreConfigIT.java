@@ -4,6 +4,7 @@ import static com.fasterxml.jackson.databind.SerializationFeature.INDENT_OUTPUT;
 import static dev.langchain4j.community.store.embedding.cloudsql.PostgresTestUtils.randomPGvector;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.Utils.randomUUID;
+import static dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metadataKey;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -17,6 +18,7 @@ import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2QuantizedEmbeddingModel;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
+import dev.langchain4j.store.embedding.filter.Filter;
 import dev.langchain4j.store.embedding.filter.comparison.IsIn;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -430,5 +432,85 @@ class PostgresEmbeddingStoreConfigIT {
         // should get 1 hit
         assertThat(result.size()).isEqualTo(1);
         assertThat(result.get(0).embedded().text()).isEqualTo("cat");
+    }
+
+    @Test
+    void should_match_filter_values_with_special_characters_literally() {
+        List<String> values = List.of("O'Brien", "back\\slash", "50%", "under_score", "quo\"te", "plain");
+        Embedding embedding = embeddingModel.embed("test").content();
+        List<Embedding> embeddings = new ArrayList<>();
+        List<TextSegment> textSegments = new ArrayList<>();
+        for (int i = 0; i < values.size(); i++) {
+            embeddings.add(embedding);
+            textSegments.add(new TextSegment(
+                    values.get(i), new Metadata().put("string", values.get(i)).put("integer", i)));
+        }
+        store.addAll(embeddings, textSegments);
+
+        for (String value : values) {
+            assertThat(searchStrings(metadataKey("string").isEqualTo(value))).containsExactly(value);
+        }
+        assertThat(searchStrings(metadataKey("string").isIn("O'Brien")))
+                .containsExactly("O'Brien");
+        assertThat(searchStrings(metadataKey("string").isNotIn("O'Brien", "plain")))
+                .containsExactlyInAnyOrder("back\\slash", "50%", "under_score", "quo\"te");
+        assertThat(searchStrings(metadataKey("string").containsString("%"))).containsExactly("50%");
+        assertThat(searchStrings(metadataKey("string").containsString("_"))).containsExactly("under_score");
+        assertThat(searchStrings(metadataKey("string").containsString("k\\s"))).containsExactly("back\\slash");
+        assertThat(searchStrings(metadataKey("string").containsString("'b"))).containsExactly("O'Brien");
+
+    @Test
+    void should_match_only_rows_of_one_tenant_when_combining_filters() throws SQLException {
+        String tableName = "JAVA_EMBEDDING_TENANT_TEST_TABLE";
+        engine.initVectorStoreTable(new EmbeddingStoreConfig.Builder(tableName, VECTOR_SIZE)
+                .metadataColumns(List.of(new MetadataColumn("tenant", "text", true), new MetadataColumn("k", "text", true)))
+                .overwriteExisting(true)
+                .build());
+        try {
+            PostgresEmbeddingStore tenantStore = new PostgresEmbeddingStore.Builder(engine, tableName)
+                    .distanceStrategy(DistanceStrategy.COSINE_DISTANCE)
+                    .metadataColumns(List.of("tenant", "k"))
+                    .build();
+            Embedding embedding = embeddingModel.embed("test").content();
+            for (String tenant : List.of("a", "b")) {
+                tenantStore.add(embedding, new TextSegment(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
+                tenantStore.add(embedding, new TextSegment(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+                tenantStore.add(embedding, new TextSegment(tenant + "-none", new Metadata().put("tenant", tenant)));
+            }
+
+            assertThat(searchTexts(
+                            tenantStore, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
+                    .containsExactlyInAnyOrder("a-y", "a-none");
+            assertThat(searchTexts(tenantStore, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x"))))
+                    .containsExactlyInAnyOrder("a-y", "a-none");
+            assertThat(searchTexts(tenantStore, metadataKey("k").isNotEqualTo("x").and(metadataKey("tenant").isEqualTo("a"))))
+                    .containsExactlyInAnyOrder("a-y", "a-none");
+        } finally {
+            defaultConnection.createStatement().executeUpdate(String.format("DROP TABLE IF EXISTS \"%s\"", tableName));
+        }
+    }
+
+    private static List<String> searchTexts(PostgresEmbeddingStore embeddingStore, Filter filter) {
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("test").content())
+                .maxResults(100)
+                .minScore(0.0)
+                .filter(filter)
+                .build();
+        return embeddingStore.search(request).matches().stream()
+                .map(match -> match.embedded().text())
+                .toList();
+    }
+
+    private static List<String> searchStrings(Filter filter) {
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("test").content())
+                .maxResults(100)
+                .minScore(0.0)
+                .filter(filter)
+                .build();
+        return store.search(request).matches().stream()
+                .map(match -> match.embedded() == null ? null : match.embedded().metadata().getString("string"))
+                .toList();
     }
 }

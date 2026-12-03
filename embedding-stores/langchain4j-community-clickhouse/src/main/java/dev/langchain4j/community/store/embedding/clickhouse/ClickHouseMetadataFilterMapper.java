@@ -15,7 +15,10 @@ import dev.langchain4j.store.embedding.filter.logical.And;
 import dev.langchain4j.store.embedding.filter.logical.Not;
 import dev.langchain4j.store.embedding.filter.logical.Or;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -32,127 +35,168 @@ class ClickHouseMetadataFilterMapper {
         this.typeMap = typeMap;
     }
 
-    String map(Filter filter) {
+    WhereClause map(Filter filter) {
+        Map<String, Object> parameters = new LinkedHashMap<>();
+        String sql = map(filter, parameters);
+        return new WhereClause(sql, parameters);
+    }
+
+    private String map(Filter filter, Map<String, Object> parameters) {
         if (filter instanceof IsEqualTo isEqualTo) {
-            return mapEqual(isEqualTo);
+            return mapEqual(isEqualTo, parameters);
         } else if (filter instanceof IsNotEqualTo isNotEqualTo) {
-            return mapNotEqual(isNotEqualTo);
+            return mapNotEqual(isNotEqualTo, parameters);
         } else if (filter instanceof IsGreaterThan isGreaterThan) {
-            return mapGreaterThan(isGreaterThan);
+            return mapGreaterThan(isGreaterThan, parameters);
         } else if (filter instanceof IsGreaterThanOrEqualTo isGreaterThanOrEqualTo) {
-            return mapGreaterThanOrEqual(isGreaterThanOrEqualTo);
+            return mapGreaterThanOrEqual(isGreaterThanOrEqualTo, parameters);
         } else if (filter instanceof IsLessThan isLessThan) {
-            return mapLessThan(isLessThan);
+            return mapLessThan(isLessThan, parameters);
         } else if (filter instanceof IsLessThanOrEqualTo isLessThanOrEqualTo) {
-            return mapLessThanOrEqual(isLessThanOrEqualTo);
+            return mapLessThanOrEqual(isLessThanOrEqualTo, parameters);
         } else if (filter instanceof IsIn isIn) {
-            return mapIn(isIn);
+            return mapIn(isIn, parameters);
         } else if (filter instanceof IsNotIn isNotIn) {
-            return mapNotIn(isNotIn);
+            return mapNotIn(isNotIn, parameters);
         } else if (filter instanceof ContainsString containsString) {
-            return mapContains(containsString);
+            return mapContains(containsString, parameters);
         } else if (filter instanceof And and) {
-            return mapAnd(and);
+            return mapAnd(and, parameters);
         } else if (filter instanceof Not not) {
-            return mapNot(not);
+            return mapNot(not, parameters);
         } else if (filter instanceof Or or) {
-            return mapOr(or);
+            return mapOr(or, parameters);
         } else {
             throw new UnsupportedOperationException(
                     "Unsupported filter type: " + filter.getClass().getName());
         }
     }
 
-    private String mapEqual(IsEqualTo isEqualTo) {
+    private String mapEqual(IsEqualTo isEqualTo, Map<String, Object> parameters) {
         return mapBinaryOperation(
-                isEqualTo.key(), "==", handleSingleValue(isEqualTo.key(), isEqualTo.comparisonValue()));
+                formatKey(isEqualTo.key()),
+                "==",
+                handleSingleValue(isEqualTo.key(), isEqualTo.comparisonValue(), parameters));
     }
 
-    private String mapNotEqual(IsNotEqualTo isNotEqualTo) {
+    private String mapNotEqual(IsNotEqualTo isNotEqualTo, Map<String, Object> parameters) {
         return mapBinaryOperation(
                 mapBinaryOperation(
-                        isNotEqualTo.key(),
+                        formatKey(isNotEqualTo.key()),
                         "<>",
-                        handleSingleValue(isNotEqualTo.key(), isNotEqualTo.comparisonValue())),
+                        handleSingleValue(isNotEqualTo.key(), isNotEqualTo.comparisonValue(), parameters)),
                 "OR",
-                mapIsNull(isNotEqualTo.key()));
+                mapIsNull(formatKey(isNotEqualTo.key())));
     }
 
-    private String mapGreaterThan(IsGreaterThan isGreaterThan) {
+    private String mapGreaterThan(IsGreaterThan isGreaterThan, Map<String, Object> parameters) {
         return mapBinaryOperation(
-                isGreaterThan.key(), ">", handleSingleValue(isGreaterThan.key(), isGreaterThan.comparisonValue()));
+                formatKey(isGreaterThan.key()),
+                ">",
+                handleSingleValue(isGreaterThan.key(), isGreaterThan.comparisonValue(), parameters));
     }
 
-    private String mapGreaterThanOrEqual(IsGreaterThanOrEqualTo isGreaterThanOrEqualTo) {
+    private String mapGreaterThanOrEqual(IsGreaterThanOrEqualTo isGreaterThanOrEqualTo, Map<String, Object> parameters) {
         return mapBinaryOperation(
-                isGreaterThanOrEqualTo.key(),
+                formatKey(isGreaterThanOrEqualTo.key()),
                 ">=",
-                handleSingleValue(isGreaterThanOrEqualTo.key(), isGreaterThanOrEqualTo.comparisonValue()));
+                handleSingleValue(isGreaterThanOrEqualTo.key(), isGreaterThanOrEqualTo.comparisonValue(), parameters));
     }
 
-    private String mapLessThan(IsLessThan isLessThan) {
+    private String mapLessThan(IsLessThan isLessThan, Map<String, Object> parameters) {
         return mapBinaryOperation(
-                isLessThan.key(), "<", handleSingleValue(isLessThan.key(), isLessThan.comparisonValue()));
+                formatKey(isLessThan.key()),
+                "<",
+                handleSingleValue(isLessThan.key(), isLessThan.comparisonValue(), parameters));
     }
 
-    private String mapLessThanOrEqual(IsLessThanOrEqualTo isLessThanOrEqualTo) {
+    private String mapLessThanOrEqual(IsLessThanOrEqualTo isLessThanOrEqualTo, Map<String, Object> parameters) {
         return mapBinaryOperation(
-                isLessThanOrEqualTo.key(),
+                formatKey(isLessThanOrEqualTo.key()),
                 "<=",
-                handleSingleValue(isLessThanOrEqualTo.key(), isLessThanOrEqualTo.comparisonValue()));
+                handleSingleValue(isLessThanOrEqualTo.key(), isLessThanOrEqualTo.comparisonValue(), parameters));
     }
 
-    public String mapIn(IsIn isIn) {
-        return mapBinaryOperation(isIn.key(), "IN", handleMultiValue(isIn.key(), isIn.comparisonValues()));
+    private String mapIn(IsIn isIn, Map<String, Object> parameters) {
+        return mapBinaryOperation(
+                formatKey(isIn.key()), "IN", handleMultiValue(isIn.key(), isIn.comparisonValues(), parameters));
     }
 
-    public String mapNotIn(IsNotIn isNotIn) {
+    private String mapNotIn(IsNotIn isNotIn, Map<String, Object> parameters) {
         return mapBinaryOperation(
                 mapBinaryOperation(
-                        isNotIn.key(), "NOT IN", handleMultiValue(isNotIn.key(), isNotIn.comparisonValues())),
+                        formatKey(isNotIn.key()),
+                        "NOT IN",
+                        handleMultiValue(isNotIn.key(), isNotIn.comparisonValues(), parameters)),
                 "OR",
-                mapIsNull(isNotIn.key()));
+                mapIsNull(formatKey(isNotIn.key())));
     }
 
-    public String mapContains(ContainsString containsString) {
-        return mapBinaryOperation(
-                containsString.key(), "LIKE", handleSingleValue(containsString.key(), "%" + containsString.comparisonValue() + "%")
-        );
+    private String mapContains(ContainsString containsString, Map<String, Object> parameters) {
+        String position = String.format(
+                "position(%s, %s)",
+                formatKey(containsString.key()),
+                bindParameter("String", containsString.comparisonValue(), parameters));
+        return mapBinaryOperation(position, ">", "0");
     }
 
-    private String mapAnd(And and) {
-        return mapBinaryOperation(map(and.left()), "AND", map(and.right()));
+    private String mapAnd(And and, Map<String, Object> parameters) {
+        return mapBinaryOperation(map(and.left(), parameters), "AND", map(and.right(), parameters));
     }
 
-    private String mapNot(Not not) {
-        String expression = map(not.expression());
+    private String mapNot(Not not, Map<String, Object> parameters) {
+        String expression = map(not.expression(), parameters);
         return mapBinaryOperation(mapUnaryOperation("NOT", expression), "OR", mapIsNull(expression));
     }
 
-    private String mapOr(Or or) {
-        return mapBinaryOperation(map(or.left()), "OR", map(or.right()));
+    private String mapOr(Or or, Map<String, Object> parameters) {
+        return mapBinaryOperation(map(or.left(), parameters), "OR", map(or.right(), parameters));
     }
 
-    private String handleSingleValue(String key, Object value) {
+    private String handleSingleValue(String key, Object value, Map<String, Object> parameters) {
+        return bindParameter(parameterType(key, value), value, parameters);
+    }
+
+    private String handleMultiValue(String key, Collection<?> values, Map<String, Object> parameters) {
+        return "(" + values.stream()
+                .map(value -> handleSingleValue(key, value, parameters))
+                .collect(Collectors.joining(",")) + ")";
+    }
+
+    private String parameterType(String key, Object value) {
         boolean isIdOrText = key.equals(columnMap.get(ID_MAPPING_KEY)) || key.equals(columnMap.get(TEXT_MAPPING_KEY));
         if (isIdOrText
                 || typeMap.get(key) == ClickHouseDataType.UUID
                 || typeMap.get(key) == ClickHouseDataType.String) {
-            value = "'" + value + "'";
+            return "String";
+        } else if (value instanceof Boolean) {
+            return "Bool";
+        } else if (value instanceof Float || value instanceof Double || value instanceof BigDecimal) {
+            return "Float64";
+        } else if (value instanceof BigInteger) {
+            return "Int256";
+        } else if (value instanceof Number) {
+            return "Int64";
+        } else {
+            return "String";
         }
-
-        return value.toString();
     }
 
-    private String handleMultiValue(String key, Collection<?> values) {
-        boolean isIdOrText = key.equals(columnMap.get(ID_MAPPING_KEY)) || key.equals(columnMap.get(TEXT_MAPPING_KEY));
-        if (isIdOrText
-                || typeMap.get(key) == ClickHouseDataType.UUID
-                || typeMap.get(key) == ClickHouseDataType.String) {
-            values = values.stream().map(value -> "'" + value + "'").collect(Collectors.toList());
-        }
+    private static String bindParameter(String type, Object value, Map<String, Object> parameters) {
+        String name = "p" + parameters.size();
+        // ClickHouse reads query parameter values in its escaped text format: a backslash starts an escape
+        // sequence and a tab or a line break ends the value
+        String text = String.valueOf(value)
+                .replace("\\", "\\\\")
+                .replace("\t", "\\t")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        parameters.put(name, text);
+        return "{" + name + ":" + type + "}";
+    }
 
-        return "[" + values.stream().map(Object::toString).collect(Collectors.joining(",")) + "]";
+    private static String formatKey(String key) {
+        return "`" + key.replace("\\", "\\\\").replace("`", "\\`") + "`";
     }
 
     private String mapBinaryOperation(String left, String operator, String right) {

@@ -213,6 +213,46 @@ class RedisMetadataFilterMapperTest {
         // TODO: add more complex test case
     }
 
+    @Test
+    void should_escape_special_characters_in_tag_values() {
+        assertThat(mapper.mapToFilter(metadataKey("name").isEqualTo("O'Brien \\ $p\tt")))
+                .isEqualTo("@name:{O\\'Brien\\ \\\\\\ \\$p\\\tt}");
+        assertThat(mapper.mapToFilter(metadataKey("name").isEqualTo("under_score")))
+                .isEqualTo("@name:{under_score}");
+    }
+
+    @Test
+    void should_escape_special_characters_in_every_tag_value_of_in() {
+        assertThat(mapper.mapToFilter(metadataKey("name").isNotIn("a|b")))
+                .isEqualTo("(-@name:{a\\|b})");
+    }
+
+    @Test
+    void should_separate_terms_at_special_characters_in_text_values() {
+        assertThat(mapper.mapToFilter(metadataKey("country").isIn("O'Brien", "a\\b")))
+                .isIn("@country:(\"O Brien\" | \"a b\")", "@country:(\"a b\" | \"O Brien\")");
+    }
+
+    @Test
+    void should_escape_special_characters_in_keys() {
+        assertThat(mapper.mapToFilter(metadataKey("user-id").isEqualTo("a")))
+                .isEqualTo("@user\\-id:{a}");
+    }
+
+    @Test
+    void should_fail_when_value_of_numeric_field_is_not_a_number() {
+        assertThatThrownBy(() -> mapper.mapToFilter(metadataKey("age").isLessThanOrEqualTo("-inf 20")))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("is not a number");
+    }
+
+    @Test
+    void should_accept_numbers_given_as_text_for_numeric_field() {
+        assertThat(mapper.mapToFilter(metadataKey("age").isEqualTo("20"))).isEqualTo("@age:[20]");
+        assertThat(mapper.mapToFilter(metadataKey("age").isGreaterThan("-1.5"))).isEqualTo("@age:[(-1.5 inf]");
+        assertThat(mapper.mapToFilter(metadataKey("age").isLessThan(1.0E10))).isEqualTo("@age:[-inf (1.0E10]");
+    }
+
     private Map<String, SchemaField> createSchemaField() {
         Map<String, SchemaField> schemaFieldMap = new HashMap<>();
 

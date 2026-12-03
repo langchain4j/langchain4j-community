@@ -194,14 +194,18 @@ public class ClickHouseEmbeddingStore implements EmbeddingStore<TextSegment>, Au
 
     @Override
     public EmbeddingSearchResult<TextSegment> search(EmbeddingSearchRequest request) {
-        try (Records records =
-                client.queryRecords(buildQuerySql(request)).get(settings.getTimeout(), TimeUnit.MILLISECONDS)) {
-            List<EmbeddingMatch<TextSegment>> relevantList = new ArrayList<>();
-            records.forEach(r -> relevantList.add(toEmbeddingMatch(r)));
+        try {
+            WhereClause whereClause =
+                    request.filter() == null ? WhereClause.EMPTY : filterMapper.map(request.filter());
+            try (Records records = client.queryRecords(buildQuerySql(request, whereClause), whereClause.parameters())
+                    .get(settings.getTimeout(), TimeUnit.MILLISECONDS)) {
+                List<EmbeddingMatch<TextSegment>> relevantList = new ArrayList<>();
+                records.forEach(r -> relevantList.add(toEmbeddingMatch(r)));
 
-            return new EmbeddingSearchResult<>(relevantList.stream()
-                    .filter(relevant -> relevant.score() >= request.minScore())
-                    .collect(toList()));
+                return new EmbeddingSearchResult<>(relevantList.stream()
+                        .filter(relevant -> relevant.score() >= request.minScore())
+                        .collect(toList()));
+            }
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
@@ -220,8 +224,11 @@ public class ClickHouseEmbeddingStore implements EmbeddingStore<TextSegment>, Au
     public void removeAll(Filter filter) {
         ensureNotNull(filter, "filter");
 
-        String whereClause = "WHERE " + filterMapper.map(filter);
-        client.execute(String.format("DELETE FROM %s.%s %s", settings.getDatabase(), settings.getTable(), whereClause));
+        WhereClause whereClause = filterMapper.map(filter);
+        client.execute(
+                String.format(
+                        "DELETE FROM %s.%s WHERE %s", settings.getDatabase(), settings.getTable(), whereClause.sql()),
+                whereClause.parameters());
     }
 
     @Override
@@ -313,11 +320,10 @@ public class ClickHouseEmbeddingStore implements EmbeddingStore<TextSegment>, Au
         client.execute(createTableSql);
     }
 
-    private String buildQuerySql(EmbeddingSearchRequest request) {
+    private String buildQuerySql(EmbeddingSearchRequest request, WhereClause filterClause) {
         Embedding refEmbedding = request.queryEmbedding();
         int maxResults = request.maxResults();
-        Filter filter = request.filter();
-        String whereClause = filter == null ? "" : String.format("WHERE %s", filterMapper.map(filter));
+        String whereClause = filterClause.sql().isEmpty() ? "" : String.format("WHERE %s", filterClause.sql());
 
         String refEmbeddingStr =
                 "[" + refEmbedding.vectorAsList().stream().map(String::valueOf).collect(Collectors.joining(",")) + "]";

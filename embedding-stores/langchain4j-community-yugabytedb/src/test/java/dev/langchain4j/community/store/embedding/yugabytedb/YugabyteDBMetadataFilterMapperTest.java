@@ -44,7 +44,7 @@ class YugabyteDBMetadataFilterMapperTest {
         logger.info("Parameters: {}", result.parameters());
 
         // then
-        assertThat(result.sqlClause()).isEqualTo("metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ?");
+        assertThat(result.sqlClause()).isEqualTo("(metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ?)");
         assertThat(result.parameters()).containsExactly("comedy");
         logger.info("Test passed successfully!");
     }
@@ -58,7 +58,7 @@ class YugabyteDBMetadataFilterMapperTest {
         YugabyteDBMetadataFilterMapper.FilterResult result = mapper.map(filter);
 
         // then
-        assertThat(result.sqlClause()).isEqualTo("metadata->>'genre' IS NULL OR metadata->>'genre' != ?");
+        assertThat(result.sqlClause()).isEqualTo("(metadata->>'genre' IS NULL OR metadata->>'genre' != ?)");
         assertThat(result.parameters()).containsExactly("drama");
     }
 
@@ -129,7 +129,7 @@ class YugabyteDBMetadataFilterMapperTest {
         // then
         assertThat(result.sqlClause())
                 .isEqualTo(
-                        "(metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ? AND (metadata->>'year')::numeric > ?)");
+                        "((metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ?) AND (metadata->>'year')::numeric > ?)");
         assertThat(result.parameters()).containsExactly("comedy", 2000);
     }
 
@@ -146,7 +146,7 @@ class YugabyteDBMetadataFilterMapperTest {
         // then
         assertThat(result.sqlClause())
                 .isEqualTo(
-                        "(metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ? OR metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ?)");
+                        "((metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ?) OR (metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ?))");
         assertThat(result.parameters()).containsExactly("comedy", "action");
     }
 
@@ -160,7 +160,7 @@ class YugabyteDBMetadataFilterMapperTest {
         YugabyteDBMetadataFilterMapper.FilterResult result = mapper.map(filter);
 
         // then
-        assertThat(result.sqlClause()).isEqualTo("NOT (metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ?)");
+        assertThat(result.sqlClause()).isEqualTo("NOT ((metadata->>'genre' IS NOT NULL AND metadata->>'genre' = ?))");
         assertThat(result.parameters()).containsExactly("horror");
     }
 
@@ -183,7 +183,7 @@ class YugabyteDBMetadataFilterMapperTest {
         YugabyteDBMetadataFilterMapper.FilterResult result = mapper.map(filter);
 
         // then
-        assertThat(result.sqlClause()).isEqualTo("metadata->>'title' IS NOT NULL AND metadata->>'title' = ?");
+        assertThat(result.sqlClause()).isEqualTo("(metadata->>'title' IS NOT NULL AND metadata->>'title' = ?)");
         assertThat(result.parameters()).containsExactly("It's a Wonderful Life");
     }
 }

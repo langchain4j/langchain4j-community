@@ -14,6 +14,7 @@ import dev.langchain4j.store.embedding.filter.logical.Not;
 import dev.langchain4j.store.embedding.filter.logical.Or;
 import java.util.Collection;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import redis.clients.jedis.search.schemafields.NumericField;
 import redis.clients.jedis.search.schemafields.SchemaField;
@@ -28,6 +29,8 @@ class RedisMetadataFilterMapper {
     private static final String FILTER_PREFIX = "@";
     private static final String NOT_PREFIX = "-";
     private static final String OR_DELIMITER = " | ";
+    private static final Pattern SPECIAL_CHARACTER = Pattern.compile("[\\p{Punct}\\s&&[^_]]");
+    private static final Pattern NUMBER = Pattern.compile("[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?");
 
     private final Map<String, SchemaField> schemaFieldMap;
 
@@ -97,7 +100,7 @@ class RedisMetadataFilterMapper {
      */
     String mapGreaterThan(IsGreaterThan filter) {
         Numeric value = Numeric.constructNumeric(filter.comparisonValue(), true);
-        return doMapCompare(filter.key(), value.toString(), Numeric.POSITIVE_INFINITY.toString());
+        return doMapCompare(filter.key(), value, Numeric.POSITIVE_INFINITY);
     }
 
     /**
@@ -107,7 +110,7 @@ class RedisMetadataFilterMapper {
      */
     String mapGreaterThanOrEqual(IsGreaterThanOrEqualTo filter) {
         Numeric value = Numeric.constructNumeric(filter.comparisonValue(), false);
-        return doMapCompare(filter.key(), value.toString(), Numeric.POSITIVE_INFINITY.toString());
+        return doMapCompare(filter.key(), value, Numeric.POSITIVE_INFINITY);
     }
 
     /**
@@ -117,7 +120,7 @@ class RedisMetadataFilterMapper {
      */
     String mapLessThan(IsLessThan filter) {
         Numeric value = Numeric.constructNumeric(filter.comparisonValue(), true);
-        return doMapCompare(filter.key(), Numeric.NEGATIVE_INFINITY.toString(), value.toString());
+        return doMapCompare(filter.key(), Numeric.NEGATIVE_INFINITY, value);
     }
 
     /**
@@ -127,7 +130,7 @@ class RedisMetadataFilterMapper {
      */
     String mapLessThanOrEqual(IsLessThanOrEqualTo filter) {
         Numeric value = Numeric.constructNumeric(filter.comparisonValue(), false);
-        return doMapCompare(filter.key(), Numeric.NEGATIVE_INFINITY.toString(), value.toString());
+        return doMapCompare(filter.key(), Numeric.NEGATIVE_INFINITY, value);
     }
 
     /**
@@ -183,21 +186,22 @@ class RedisMetadataFilterMapper {
 
         String keyPrefix = toKeyPrefix(key);
         if (fieldType instanceof NumericField) {
-            return keyPrefix + Boundary.NUMERIC_BOUNDARY.toSingleString(value);
+            return keyPrefix + Boundary.NUMERIC_BOUNDARY.toSingleString(toNumber(key, value));
         } else if (fieldType instanceof TagField) {
-            return keyPrefix + Boundary.TAG_BOUNDARY.toSingleString(value);
+            return keyPrefix + Boundary.TAG_BOUNDARY.toSingleString(escape(value));
         } else if (fieldType instanceof TextField) {
-            return keyPrefix + Boundary.TEXT_BOUNDARY.toSingleString(value);
+            return keyPrefix + Boundary.TEXT_BOUNDARY.toSingleString(toPhrase(value));
         } else {
             throw new UnsupportedOperationException("Unsupported field type: " + fieldType);
         }
     }
 
-    private String doMapCompare(String key, String leftValue, String rightValue) {
+    private String doMapCompare(String key, Numeric leftValue, Numeric rightValue) {
         SchemaField fieldType = schemaFieldMap.getOrDefault(key, TextField.of(key));
 
         if (fieldType instanceof NumericField) {
-            return toKeyPrefix(key) + Boundary.NUMERIC_BOUNDARY.toRangeString(leftValue, rightValue);
+            return toKeyPrefix(key)
+                    + Boundary.NUMERIC_BOUNDARY.toRangeString(leftValue.toQueryValue(key), rightValue.toQueryValue(key));
         } else {
             throw new UnsupportedOperationException(
                     "Redis do not support non-Numeric range search, fieldType: " + fieldType);
@@ -209,12 +213,13 @@ class RedisMetadataFilterMapper {
 
         String keyPrefix = toKeyPrefix(key);
         if (fieldType instanceof TagField) {
-            String inFilter = values.stream().map(Object::toString).collect(Collectors.joining(OR_DELIMITER));
+            String inFilter =
+                    values.stream().map(RedisMetadataFilterMapper::escape).collect(Collectors.joining(OR_DELIMITER));
 
             return keyPrefix + Boundary.TAG_BOUNDARY.toSingleString(inFilter);
         } else if (fieldType instanceof TextField) {
             String inFilter = values.stream()
-                    .map(Boundary.TEXT_BOUNDARY::toSingleString)
+                    .map(value -> Boundary.TEXT_BOUNDARY.toSingleString(toPhrase(value)))
                     .collect(Collectors.joining(OR_DELIMITER));
 
             return keyPrefix + Boundary.TEXT_IN_BOUNDARY.toSingleString(inFilter);
@@ -229,7 +234,25 @@ class RedisMetadataFilterMapper {
     }
 
     private String toKeyPrefix(String key) {
-        return FILTER_PREFIX + key + ":";
+        return FILTER_PREFIX + escape(key) + ":";
+    }
+
+    private static String escape(Object value) {
+        return SPECIAL_CHARACTER.matcher(value.toString()).replaceAll("\\\\$0");
+    }
+
+    private static String toPhrase(Object value) {
+        // inside a phrase, punctuation and whitespace separate terms, as they do when a text field is indexed
+        return SPECIAL_CHARACTER.matcher(value.toString()).replaceAll(" ");
+    }
+
+    private static String toNumber(String key, Object value) {
+        String number = value.toString();
+        if (!NUMBER.matcher(number).matches()) {
+            throw new IllegalArgumentException(
+                    "Metadata key '" + key + "' is a numeric field, but the filter value '" + value + "' is not a number");
+        }
+        return number;
     }
 
     static class Numeric {
@@ -254,15 +277,14 @@ class RedisMetadataFilterMapper {
             return new Numeric(value, exclusive);
         }
 
-        @Override
-        public String toString() {
+        String toQueryValue(String key) {
             if (this == POSITIVE_INFINITY) {
                 return INFINITY;
             } else if (this == NEGATIVE_INFINITY) {
                 return MINUS_INFINITY;
             }
 
-            return String.format(formatString(), value);
+            return String.format(formatString(), toNumber(key, value));
         }
 
         private String formatString() {

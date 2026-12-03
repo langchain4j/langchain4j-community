@@ -1,18 +1,28 @@
 package dev.langchain4j.community.store.embedding.yugabytedb;
 
+import static dev.langchain4j.store.embedding.TestUtils.awaitUntilAsserted;
+import static dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metadataKey;
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import dev.langchain4j.data.document.Metadata;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2QuantizedEmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingStoreWithRemovalIT;
+import dev.langchain4j.store.embedding.filter.Filter;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -153,6 +163,145 @@ class YugabyteDBEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
     protected EmbeddingStore<TextSegment> embeddingStore() {
         // Return cached store instance instead of creating new one each time
         return store;
+    }
+
+    @Test
+    void should_remove_only_matching_rows_when_filter_value_contains_special_characters() {
+
+        // given
+        Embedding embedding = embeddingModel.embed("test").content();
+        for (String type : List.of("a'b", "back\\slash", "x.y", "plain")) {
+            store.add(embedding, TextSegment.from(type, new Metadata().put("type", type)));
+        }
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings()).hasSize(4));
+
+        // when
+        store.removeAll(metadataKey("type").containsString("."));
+        store.removeAll(metadataKey("type").isIn("a'b", "back\\slash"));
+
+        // then
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings())
+                .extracting(match -> match.embedded().metadata().getString("type"))
+                .containsExactly("plain"));
+    }
+
+    @Test
+    void should_match_and_remove_only_rows_with_the_given_values_in_column_per_key_mode() {
+
+        // given
+        YugabyteDBEmbeddingStore columnStore = YugabyteDBEmbeddingStore.builder()
+                .engine(engine)
+                .tableName("test_removal_column_per_key")
+                .dimension(384)
+                .metricType(MetricType.COSINE)
+                .metadataStorageConfig(DefaultMetadataStorageConfig.columnPerKey(List.of("type TEXT", "count INTEGER")))
+                .createTableIfNotExists(true)
+                .build();
+        columnStore.removeAll();
+        Embedding embedding = embeddingModel.embed("test").content();
+        List<String> types = List.of("a'b", "x.y", "plain");
+        for (int i = 0; i < types.size(); i++) {
+            columnStore.add(
+                    embedding, TextSegment.from(types.get(i), new Metadata().put("type", types.get(i)).put("count", i)));
+        }
+
+        // then
+        assertThat(searchTypes(columnStore, metadataKey("type").isEqualTo("a'b"))).containsExactly("a'b");
+        assertThat(searchTypes(columnStore, metadataKey("count").isGreaterThan(0)))
+                .containsExactlyInAnyOrder("x.y", "plain");
+        assertThat(searchTypes(columnStore, metadataKey("type").containsString("."))).containsExactly("x.y");
+
+        // when
+        columnStore.removeAll(metadataKey("type").isIn("a'b"));
+
+        // then
+        assertThat(searchTypes(columnStore, null)).containsExactlyInAnyOrder("x.y", "plain");
+    }
+
+    @Test
+    void should_remove_only_rows_of_one_tenant_when_combining_filters() {
+        assertRemovesOnlyRowsOfOneTenant(store);
+    }
+
+    @Test
+    void should_match_only_rows_of_one_tenant_when_combining_filters_in_column_per_key_mode() {
+
+        // given
+        YugabyteDBEmbeddingStore columnStore = tenantColumnStore();
+        addTenantRows(columnStore);
+
+        // then
+        assertThat(searchTexts(columnStore, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
+                .containsExactlyInAnyOrder("a-y", "a-none");
+        assertThat(searchTexts(columnStore, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x"))))
+                .containsExactlyInAnyOrder("a-y", "a-none");
+    }
+
+    @Test
+    void should_remove_only_rows_of_one_tenant_when_combining_filters_in_column_per_key_mode() {
+        assertRemovesOnlyRowsOfOneTenant(tenantColumnStore());
+    }
+
+    private YugabyteDBEmbeddingStore tenantColumnStore() {
+        YugabyteDBEmbeddingStore columnStore = YugabyteDBEmbeddingStore.builder()
+                .engine(engine)
+                .tableName("test_removal_column_per_key_tenant")
+                .dimension(384)
+                .metricType(MetricType.COSINE)
+                .metadataStorageConfig(DefaultMetadataStorageConfig.columnPerKey(List.of("tenant TEXT", "k TEXT")))
+                .createTableIfNotExists(true)
+                .build();
+        columnStore.removeAll();
+        return columnStore;
+    }
+
+    private void addTenantRows(YugabyteDBEmbeddingStore embeddingStore) {
+        Embedding embedding = embeddingModel.embed("test").content();
+        for (String tenant : List.of("a", "b")) {
+            embeddingStore.add(embedding, TextSegment.from(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
+            embeddingStore.add(embedding, TextSegment.from(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+            embeddingStore.add(embedding, TextSegment.from(tenant + "-none", new Metadata().put("tenant", tenant)));
+        }
+    }
+
+    private void assertRemovesOnlyRowsOfOneTenant(YugabyteDBEmbeddingStore embeddingStore) {
+
+        // given
+        addTenantRows(embeddingStore);
+
+        // when
+        embeddingStore.removeAll(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")));
+
+        // then
+        assertThat(searchTexts(embeddingStore, null)).containsExactlyInAnyOrder("a-x", "b-x", "b-y", "b-none");
+
+        // when
+        embeddingStore.removeAll(metadataKey("tenant").isEqualTo("b").and(metadataKey("k").isNotIn("x")));
+
+        // then
+        assertThat(searchTexts(embeddingStore, null)).containsExactlyInAnyOrder("a-x", "b-x");
+    }
+
+    private List<String> searchTexts(YugabyteDBEmbeddingStore embeddingStore, Filter filter) {
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("test").content())
+                .filter(filter)
+                .maxResults(100)
+                .build();
+        return embeddingStore.search(request).matches().stream()
+                .map(match -> match.embedded().text())
+                .toList();
+    }
+
+    private List<String> searchTypes(YugabyteDBEmbeddingStore embeddingStore, Filter filter) {
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("test").content())
+                .filter(filter)
+                .maxResults(100)
+                .build();
+        return embeddingStore.search(request).matches().stream()
+                .map(match -> match.embedded().metadata().getString("type"))
+                .toList();
     }
 
     @Override

@@ -14,7 +14,6 @@ import dev.langchain4j.store.embedding.filter.logical.And;
 import dev.langchain4j.store.embedding.filter.logical.Not;
 import dev.langchain4j.store.embedding.filter.logical.Or;
 import java.util.Collection;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -63,54 +62,61 @@ public class AlloyDBFilterMapper {
     }
 
     private String mapEqual(IsEqualTo isEqualTo) {
-        String key = isEqualTo.key();
-        return String.format("\"%s\" IS NOT NULL AND \"%s\" = %s", key, key, formatValue(isEqualTo.comparisonValue()));
+        String key = formatKey(isEqualTo.key());
+        return String.format("(%s IS NOT NULL AND %s = %s)", key, key, formatValue(isEqualTo.comparisonValue()));
     }
 
     private String mapNotEqual(IsNotEqualTo isNotEqualTo) {
-        String key = isNotEqualTo.key();
-        return String.format("\"%s\" IS NULL OR \"%s\" != %s", key, key, formatValue(isNotEqualTo.comparisonValue()));
+        String key = formatKey(isNotEqualTo.key());
+        return String.format("(%s IS NULL OR %s != %s)", key, key, formatValue(isNotEqualTo.comparisonValue()));
     }
 
     private String mapGreaterThan(IsGreaterThan isGreaterThan) {
-        return String.format("\"%s\" > %s", isGreaterThan.key(), formatValue(isGreaterThan.comparisonValue()));
+        return String.format(
+                "%s > %s", formatKey(isGreaterThan.key()), formatValue(isGreaterThan.comparisonValue()));
     }
 
     private String mapGreaterThanOrEqual(IsGreaterThanOrEqualTo isGreaterThanOrEqualTo) {
         return String.format(
-                "\"%s\" >= %s", isGreaterThanOrEqualTo.key(), formatValue(isGreaterThanOrEqualTo.comparisonValue()));
+                "%s >= %s",
+                formatKey(isGreaterThanOrEqualTo.key()),
+                formatValue(isGreaterThanOrEqualTo.comparisonValue()));
     }
 
     private String mapLessThan(IsLessThan isLessThan) {
-        return String.format("\"%s\" < %s", isLessThan.key(), formatValue(isLessThan.comparisonValue()));
+        return String.format("%s < %s", formatKey(isLessThan.key()), formatValue(isLessThan.comparisonValue()));
     }
 
     private String mapLessThanOrEqual(IsLessThanOrEqualTo isLessThanOrEqualTo) {
         return String.format(
-                "\"%s\" <= %s", isLessThanOrEqualTo.key(), formatValue(isLessThanOrEqualTo.comparisonValue()));
+                "%s <= %s", formatKey(isLessThanOrEqualTo.key()), formatValue(isLessThanOrEqualTo.comparisonValue()));
     }
 
     private String mapIn(IsIn isIn) {
-        return String.format("\"%s\" IN %s", isIn.key(), formatValuesAsString(isIn.comparisonValues()));
+        return String.format("%s IN %s", formatKey(isIn.key()), formatValuesAsString(isIn.comparisonValues()));
     }
 
     private String mapNotIn(IsNotIn isNotIn) {
-        String key = isNotIn.key();
+        String key = formatKey(isNotIn.key());
         return String.format(
-                "\"%s\" IS NULL OR \"%s\" NOT IN %s", key, key, formatValuesAsString(isNotIn.comparisonValues()));
+                "(%s IS NULL OR %s NOT IN %s)", key, key, formatValuesAsString(isNotIn.comparisonValues()));
     }
 
     private String mapContainsString(ContainsString containsString) {
-        return String.format(
-                "\"%s\" ILIKE '%%%s%%'", containsString.key(), formatValue(containsString.comparisonValue()));
+        String pattern = containsString
+                .comparisonValue()
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return String.format("%s ILIKE %s", formatKey(containsString.key()), literal("%" + pattern + "%"));
     }
 
     private String mapAnd(And and) {
-        return String.format("%s AND %s", map(and.left()), map(and.right()));
+        return String.format("(%s AND %s)", map(and.left()), map(and.right()));
     }
 
     private String mapNot(Not not) {
-        return String.format("NOT(%s)", map(not.expression()));
+        return String.format("(NOT(%s))", map(not.expression()));
     }
 
     private String mapOr(Or or) {
@@ -118,14 +124,23 @@ public class AlloyDBFilterMapper {
     }
 
     String formatValue(Object value) {
-        if (value instanceof String || value instanceof UUID) {
-            return "'" + value + "'";
-        } else {
+        if (value instanceof Number || value instanceof Boolean) {
             return value.toString();
+        } else {
+            return literal(value.toString());
         }
     }
 
     String formatValuesAsString(Collection<?> values) {
-        return "(" + values.stream().map(v -> String.format("'%s'", v)).collect(Collectors.joining(",")) + ")";
+        return "(" + values.stream().map(v -> literal(v.toString())).collect(Collectors.joining(",")) + ")";
+    }
+
+    private static String formatKey(String key) {
+        return "\"" + key.replace("\"", "\"\"") + "\"";
+    }
+
+    private static String literal(String value) {
+        // an escape string literal is read the same way whatever standard_conforming_strings is set to
+        return "E'" + value.replace("\\", "\\\\").replace("'", "''") + "'";
     }
 }

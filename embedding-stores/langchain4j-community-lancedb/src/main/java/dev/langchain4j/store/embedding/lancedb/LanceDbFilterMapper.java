@@ -97,21 +97,17 @@ public class LanceDbFilterMapper {
     }
 
     private String metadataKey(String key) {
-        return "metadata." + key;
+        return "metadata.`" + key.replace("`", "``") + "`";
     }
 
     static String formatValue(Object value) {
         if (value instanceof Number) {
             return value.toString();
         }
-        return "'" + escapeString(value.toString()) + "'";
+        return "'" + value.toString().replace("'", "''") + "'";
     }
 
     static String formatCollection(Collection<?> values) {
         return values.stream().map(LanceDbFilterMapper::formatValue).collect(Collectors.joining(", "));
-    }
-
-    private static String escapeString(String value) {
-        return value.replace("\\", "\\\\").replace("'", "\\'");
     }
 }

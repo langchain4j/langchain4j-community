@@ -66,11 +66,11 @@ class CockroachDbFilterMapper {
     String map(Filter filter) {
         if (filter instanceof IsEqualTo f) {
             String key = formatKey(f.key(), f.comparisonValue().getClass());
-            return format("%s is not null and %s = %s", key, key, formatValue(f.comparisonValue()));
+            return format("(%s is not null and %s = %s)", key, key, formatValue(f.comparisonValue()));
         }
         if (filter instanceof IsNotEqualTo f) {
             String key = formatKey(f.key(), f.comparisonValue().getClass());
-            return format("%s is null or %s != %s", key, key, formatValue(f.comparisonValue()));
+            return format("(%s is null or %s != %s)", key, key, formatValue(f.comparisonValue()));
         }
         if (filter instanceof IsGreaterThan f) {
             return format(
@@ -102,7 +102,7 @@ class CockroachDbFilterMapper {
             return format("(%s or %s)", map(o.left()), map(o.right()));
         }
         if (filter instanceof Not n) {
-            return format("not(%s)", map(n.expression()));
+            return format("(not(%s))", map(n.expression()));
         }
         throw new UnsupportedOperationException(
                 "Unsupported filter type: " + filter.getClass().getName());

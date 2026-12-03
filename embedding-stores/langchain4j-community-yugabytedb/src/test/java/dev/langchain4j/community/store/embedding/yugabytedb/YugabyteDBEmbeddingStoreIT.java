@@ -1,16 +1,26 @@
 package dev.langchain4j.community.store.embedding.yugabytedb;
 
+import static dev.langchain4j.store.embedding.TestUtils.awaitUntilAsserted;
+import static dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metadataKey;
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import dev.langchain4j.data.document.Metadata;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2QuantizedEmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingStoreWithFilteringIT;
+import dev.langchain4j.store.embedding.filter.Filter;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.GenericContainer;
@@ -130,6 +140,68 @@ class YugabyteDBEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
     @Override
     protected void clearStore() {
         embeddingStore().removeAll();
+    }
+
+    @Test
+    void should_match_filter_values_with_special_characters_literally() {
+
+        // given
+        List<String> values = List.of("O'Brien", "back\\slash", "x.y", "50%", "plain");
+        Embedding embedding = embeddingModel.embed("test").content();
+        for (String value : values) {
+            embeddingStore().add(embedding, TextSegment.from(value, new Metadata().put("name", value)));
+        }
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings()).hasSize(values.size()));
+
+        // then
+        for (String value : values) {
+            assertThat(searchNames(metadataKey("name").isEqualTo(value))).containsExactly(value);
+        }
+        assertThat(searchNames(metadataKey("name").isIn("O'Brien")))
+                .containsExactly("O'Brien");
+        assertThat(searchNames(metadataKey("name").containsString("."))).containsExactly("x.y");
+        assertThat(searchNames(metadataKey("name").containsString("%"))).containsExactly("50%");
+    }
+
+    @Test
+    void should_match_only_rows_of_one_tenant_when_combining_filters() {
+
+        // given
+        Embedding embedding = embeddingModel.embed("test").content();
+        for (String tenant : List.of("a", "b")) {
+            embeddingStore().add(embedding, TextSegment.from(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
+            embeddingStore().add(embedding, TextSegment.from(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+            embeddingStore().add(embedding, TextSegment.from(tenant + "-none", new Metadata().put("tenant", tenant)));
+        }
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings()).hasSize(6));
+
+        // then
+        assertThat(searchTexts(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
+                .containsExactlyInAnyOrder("a-y", "a-none");
+        assertThat(searchTexts(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x"))))
+                .containsExactlyInAnyOrder("a-y", "a-none");
+    }
+
+    private List<String> searchTexts(Filter filter) {
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("test").content())
+                .filter(filter)
+                .maxResults(100)
+                .build();
+        return embeddingStore().search(request).matches().stream()
+                .map(match -> match.embedded().text())
+                .toList();
+    }
+
+    private List<String> searchNames(Filter filter) {
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("test").content())
+                .filter(filter)
+                .maxResults(100)
+                .build();
+        return embeddingStore().search(request).matches().stream()
+                .map(match -> match.embedded().metadata().getString("name"))
+                .toList();
     }
 
     @Override
