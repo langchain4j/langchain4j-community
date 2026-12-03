@@ -1,5 +1,8 @@
 package dev.langchain4j.community.store.embedding.clickhouse;
 
+import static dev.langchain4j.community.store.embedding.clickhouse.ClickHouseMappingKey.ID_MAPPING_KEY;
+import static dev.langchain4j.community.store.embedding.clickhouse.ClickHouseMappingKey.TEXT_MAPPING_KEY;
+
 import com.clickhouse.data.ClickHouseDataType;
 import dev.langchain4j.store.embedding.filter.Filter;
 import dev.langchain4j.store.embedding.filter.comparison.ContainsString;
@@ -14,16 +17,12 @@ import dev.langchain4j.store.embedding.filter.comparison.IsNotIn;
 import dev.langchain4j.store.embedding.filter.logical.And;
 import dev.langchain4j.store.embedding.filter.logical.Not;
 import dev.langchain4j.store.embedding.filter.logical.Or;
-
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
-
-import static dev.langchain4j.community.store.embedding.clickhouse.ClickHouseMappingKey.ID_MAPPING_KEY;
-import static dev.langchain4j.community.store.embedding.clickhouse.ClickHouseMappingKey.TEXT_MAPPING_KEY;
 
 class ClickHouseMetadataFilterMapper {
 
@@ -96,7 +95,8 @@ class ClickHouseMetadataFilterMapper {
                 handleSingleValue(isGreaterThan.key(), isGreaterThan.comparisonValue(), parameters));
     }
 
-    private String mapGreaterThanOrEqual(IsGreaterThanOrEqualTo isGreaterThanOrEqualTo, Map<String, Object> parameters) {
+    private String mapGreaterThanOrEqual(
+            IsGreaterThanOrEqualTo isGreaterThanOrEqualTo, Map<String, Object> parameters) {
         return mapBinaryOperation(
                 formatKey(isGreaterThanOrEqualTo.key()),
                 ">=",
@@ -135,8 +135,7 @@ class ClickHouseMetadataFilterMapper {
     private String mapContains(ContainsString containsString, Map<String, Object> parameters) {
         String position = String.format(
                 "position(%s, %s)",
-                formatKey(containsString.key()),
-                bindParameter("String", containsString.comparisonValue(), parameters));
+                formatKey(containsString.key()), bindParameter("String", containsString.comparisonValue(), parameters));
         return mapBinaryOperation(position, ">", "0");
     }
 
@@ -158,9 +157,11 @@ class ClickHouseMetadataFilterMapper {
     }
 
     private String handleMultiValue(String key, Collection<?> values, Map<String, Object> parameters) {
-        return "(" + values.stream()
-                .map(value -> handleSingleValue(key, value, parameters))
-                .collect(Collectors.joining(",")) + ")";
+        return "("
+                + values.stream()
+                        .map(value -> handleSingleValue(key, value, parameters))
+                        .collect(Collectors.joining(","))
+                + ")";
     }
 
     private String parameterType(String key, Object value) {

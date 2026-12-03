@@ -42,13 +42,18 @@ class PostgresFilterMapperTest {
 
     @Test
     void should_parenthesise_compound_conditions() {
-        assertThat(mapper.map(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
-                .isEqualTo("((\"tenant\" IS NOT NULL AND \"tenant\" = E'a')"
-                        + " AND (\"k\" IS NULL OR \"k\" != E'x'))");
-        assertThat(mapper.map(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x"))))
+        assertThat(mapper.map(metadataKey("tenant")
+                        .isEqualTo("a")
+                        .and(metadataKey("k").isNotEqualTo("x"))))
+                .isEqualTo(
+                        "((\"tenant\" IS NOT NULL AND \"tenant\" = E'a')" + " AND (\"k\" IS NULL OR \"k\" != E'x'))");
+        assertThat(mapper.map(metadataKey("tenant")
+                        .isEqualTo("a")
+                        .and(metadataKey("k").isNotIn("x"))))
                 .isEqualTo("((\"tenant\" IS NOT NULL AND \"tenant\" = E'a')"
                         + " AND (\"k\" IS NULL OR \"k\" NOT IN (E'x')))");
-        assertThat(mapper.map(Filter.not(metadataKey("k").isGreaterThan(1)).or(metadataKey("k").isLessThan(0))))
+        assertThat(mapper.map(Filter.not(metadataKey("k").isGreaterThan(1))
+                        .or(metadataKey("k").isLessThan(0))))
                 .isEqualTo("((NOT(\"k\" > 1)) OR \"k\" < 0)");
     }
 }

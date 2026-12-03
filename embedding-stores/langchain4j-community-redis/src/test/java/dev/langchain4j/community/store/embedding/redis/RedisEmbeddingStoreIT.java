@@ -160,12 +160,24 @@ class RedisEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
                 .prefix(randomUUID() + ":")
                 .dimension(embeddingModel.dimension())
                 .metadataConfig(Map.of(
-                        "tag", TagField.of(JSON_PATH_PREFIX + "tag").caseSensitive().as("tag"),
+                        "tag",
+                                TagField.of(JSON_PATH_PREFIX + "tag")
+                                        .caseSensitive()
+                                        .as("tag"),
                         "title", TextField.of(JSON_PATH_PREFIX + "title").as("title"),
                         "user-id", TagField.of(JSON_PATH_PREFIX + "user-id").as("user-id")))
                 .build();
         List<String> values = List.of(
-                "acme", "O'Brien", "back\\slash", "x|y", "cur{ly}", "$p", "dot.ted", "quo\"te", "foo bar", "under_score");
+                "acme",
+                "O'Brien",
+                "back\\slash",
+                "x|y",
+                "cur{ly}",
+                "$p",
+                "dot.ted",
+                "quo\"te",
+                "foo bar",
+                "under_score");
         Embedding embedding = embeddingModel.embed("test").content();
         for (int i = 0; i < values.size(); i++) {
             Metadata metadata = new Metadata()
@@ -180,11 +192,11 @@ class RedisEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
         for (String value : values) {
             assertThat(searchTags(store, metadataKey("tag").isEqualTo(value))).containsExactly(value);
         }
-        assertThat(searchTags(store, metadataKey("tag").isIn("acme")))
-                .containsExactly("acme");
+        assertThat(searchTags(store, metadataKey("tag").isIn("acme"))).containsExactly("acme");
         assertThat(searchTags(store, metadataKey("title").isEqualTo("O'Brien"))).containsExactly("O'Brien");
         assertThat(searchTags(store, metadataKey("title").isEqualTo("dot.ted"))).containsExactly("dot.ted");
-        assertThat(searchTags(store, metadataKey("user-id").isEqualTo("user-1"))).containsExactly("O'Brien");
+        assertThat(searchTags(store, metadataKey("user-id").isEqualTo("user-1")))
+                .containsExactly("O'Brien");
     }
 
     private List<String> searchTags(RedisEmbeddingStore store, Filter filter) {

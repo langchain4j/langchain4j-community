@@ -450,20 +450,21 @@ class PostgresEmbeddingStoreConfigIT {
         for (String value : values) {
             assertThat(searchStrings(metadataKey("string").isEqualTo(value))).containsExactly(value);
         }
-        assertThat(searchStrings(metadataKey("string").isIn("O'Brien")))
-                .containsExactly("O'Brien");
+        assertThat(searchStrings(metadataKey("string").isIn("O'Brien"))).containsExactly("O'Brien");
         assertThat(searchStrings(metadataKey("string").isNotIn("O'Brien", "plain")))
                 .containsExactlyInAnyOrder("back\\slash", "50%", "under_score", "quo\"te");
         assertThat(searchStrings(metadataKey("string").containsString("%"))).containsExactly("50%");
         assertThat(searchStrings(metadataKey("string").containsString("_"))).containsExactly("under_score");
         assertThat(searchStrings(metadataKey("string").containsString("k\\s"))).containsExactly("back\\slash");
         assertThat(searchStrings(metadataKey("string").containsString("'b"))).containsExactly("O'Brien");
+    }
 
     @Test
     void should_match_only_rows_of_one_tenant_when_combining_filters() throws SQLException {
         String tableName = "JAVA_EMBEDDING_TENANT_TEST_TABLE";
         engine.initVectorStoreTable(new EmbeddingStoreConfig.Builder(tableName, VECTOR_SIZE)
-                .metadataColumns(List.of(new MetadataColumn("tenant", "text", true), new MetadataColumn("k", "text", true)))
+                .metadataColumns(
+                        List.of(new MetadataColumn("tenant", "text", true), new MetadataColumn("k", "text", true)))
                 .overwriteExisting(true)
                 .build());
         try {
@@ -473,17 +474,36 @@ class PostgresEmbeddingStoreConfigIT {
                     .build();
             Embedding embedding = embeddingModel.embed("test").content();
             for (String tenant : List.of("a", "b")) {
-                tenantStore.add(embedding, new TextSegment(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
-                tenantStore.add(embedding, new TextSegment(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+                tenantStore.add(
+                        embedding,
+                        new TextSegment(
+                                tenant + "-x",
+                                new Metadata().put("tenant", tenant).put("k", "x")));
+                tenantStore.add(
+                        embedding,
+                        new TextSegment(
+                                tenant + "-y",
+                                new Metadata().put("tenant", tenant).put("k", "y")));
                 tenantStore.add(embedding, new TextSegment(tenant + "-none", new Metadata().put("tenant", tenant)));
             }
 
             assertThat(searchTexts(
-                            tenantStore, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
+                            tenantStore,
+                            metadataKey("tenant")
+                                    .isEqualTo("a")
+                                    .and(metadataKey("k").isNotEqualTo("x"))))
                     .containsExactlyInAnyOrder("a-y", "a-none");
-            assertThat(searchTexts(tenantStore, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x"))))
+            assertThat(searchTexts(
+                            tenantStore,
+                            metadataKey("tenant")
+                                    .isEqualTo("a")
+                                    .and(metadataKey("k").isNotIn("x"))))
                     .containsExactlyInAnyOrder("a-y", "a-none");
-            assertThat(searchTexts(tenantStore, metadataKey("k").isNotEqualTo("x").and(metadataKey("tenant").isEqualTo("a"))))
+            assertThat(searchTexts(
+                            tenantStore,
+                            metadataKey("k")
+                                    .isNotEqualTo("x")
+                                    .and(metadataKey("tenant").isEqualTo("a"))))
                     .containsExactlyInAnyOrder("a-y", "a-none");
         } finally {
             defaultConnection.createStatement().executeUpdate(String.format("DROP TABLE IF EXISTS \"%s\"", tableName));
@@ -510,7 +530,9 @@ class PostgresEmbeddingStoreConfigIT {
                 .filter(filter)
                 .build();
         return store.search(request).matches().stream()
-                .map(match -> match.embedded() == null ? null : match.embedded().metadata().getString("string"))
+                .map(match -> match.embedded() == null
+                        ? null
+                        : match.embedded().metadata().getString("string"))
                 .toList();
     }
 }

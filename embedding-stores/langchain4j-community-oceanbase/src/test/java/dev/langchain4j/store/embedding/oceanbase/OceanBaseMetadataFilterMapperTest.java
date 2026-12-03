@@ -26,7 +26,10 @@ class OceanBaseMetadataFilterMapperTest {
     void should_keep_null_check_and_parameter_order_for_not_equal() {
 
         WhereClause whereClause = OceanBaseMetadataFilterMapper.map(
-                metadataKey("tenant").isEqualTo("a").and(Filter.not(metadataKey("k").isIn("x"))), FIELDS);
+                metadataKey("tenant")
+                        .isEqualTo("a")
+                        .and(Filter.not(metadataKey("k").isIn("x"))),
+                FIELDS);
 
         assertThat(whereClause.sql())
                 .isEqualTo("(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.\"tenant\"')) = ?"
@@ -38,7 +41,8 @@ class OceanBaseMetadataFilterMapperTest {
     @Test
     void should_match_contains_value_literally() {
 
-        WhereClause whereClause = OceanBaseMetadataFilterMapper.map(metadataKey("k").containsString("50%_off!"), FIELDS);
+        WhereClause whereClause =
+                OceanBaseMetadataFilterMapper.map(metadataKey("k").containsString("50%_off!"), FIELDS);
 
         assertThat(whereClause.sql()).isEqualTo("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.\"k\"')) LIKE ? ESCAPE '!'");
         assertThat(whereClause.parameters()).containsExactly("%50!%!_off!!%");
@@ -47,9 +51,9 @@ class OceanBaseMetadataFilterMapperTest {
     @Test
     void should_quote_key_as_one_json_path_member() {
 
-        WhereClause special = OceanBaseMetadataFilterMapper.map(metadataKey("a\"b\\c.d$*").isEqualTo("v"), FIELDS);
+        WhereClause special =
+                OceanBaseMetadataFilterMapper.map(metadataKey("a\"b\\c.d$*").isEqualTo("v"), FIELDS);
 
-        assertThat(special.sql())
-                .isEqualTo("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.\"a\\\\\"b\\\\\\\\c.d$*\"')) = ?");
+        assertThat(special.sql()).isEqualTo("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.\"a\\\\\"b\\\\\\\\c.d$*\"')) = ?");
     }
 }

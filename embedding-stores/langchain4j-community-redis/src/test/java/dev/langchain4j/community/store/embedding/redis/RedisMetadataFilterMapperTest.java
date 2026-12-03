@@ -223,8 +223,7 @@ class RedisMetadataFilterMapperTest {
 
     @Test
     void should_escape_special_characters_in_every_tag_value_of_in() {
-        assertThat(mapper.mapToFilter(metadataKey("name").isNotIn("a|b")))
-                .isEqualTo("(-@name:{a\\|b})");
+        assertThat(mapper.mapToFilter(metadataKey("name").isNotIn("a|b"))).isEqualTo("(-@name:{a\\|b})");
     }
 
     @Test
@@ -235,8 +234,7 @@ class RedisMetadataFilterMapperTest {
 
     @Test
     void should_escape_special_characters_in_keys() {
-        assertThat(mapper.mapToFilter(metadataKey("user-id").isEqualTo("a")))
-                .isEqualTo("@user\\-id:{a}");
+        assertThat(mapper.mapToFilter(metadataKey("user-id").isEqualTo("a"))).isEqualTo("@user\\-id:{a}");
     }
 
     @Test

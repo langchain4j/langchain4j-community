@@ -121,7 +121,8 @@ abstract class YugabyteDBFilterMapper {
     }
 
     private String mapIn(IsIn isIn, List<String> parameters) {
-        return format("%s in %s", formatKeyAsString(isIn.key()), formatValuesAsString(isIn.comparisonValues(), parameters));
+        return format(
+                "%s in %s", formatKeyAsString(isIn.key()), formatValuesAsString(isIn.comparisonValues(), parameters));
     }
 
     private String mapNotIn(IsNotIn isNotIn, List<String> parameters) {

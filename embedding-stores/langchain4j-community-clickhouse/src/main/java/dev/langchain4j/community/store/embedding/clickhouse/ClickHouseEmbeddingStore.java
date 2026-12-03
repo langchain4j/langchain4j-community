@@ -195,8 +195,7 @@ public class ClickHouseEmbeddingStore implements EmbeddingStore<TextSegment>, Au
     @Override
     public EmbeddingSearchResult<TextSegment> search(EmbeddingSearchRequest request) {
         try {
-            WhereClause whereClause =
-                    request.filter() == null ? WhereClause.EMPTY : filterMapper.map(request.filter());
+            WhereClause whereClause = request.filter() == null ? WhereClause.EMPTY : filterMapper.map(request.filter());
             try (Records records = client.queryRecords(buildQuerySql(request, whereClause), whereClause.parameters())
                     .get(settings.getTimeout(), TimeUnit.MILLISECONDS)) {
                 List<EmbeddingMatch<TextSegment>> relevantList = new ArrayList<>();

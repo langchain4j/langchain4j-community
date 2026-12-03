@@ -86,8 +86,9 @@ public class ClickHouseWithRemovalIT extends EmbeddingStoreWithRemovalIT {
         embeddingStore.removeAll(List.of("a'b", "c\\d", "e\tf"));
 
         // then
-        awaitUntilAsserted(() ->
-                assertThat(getAllEmbeddings()).extracting(EmbeddingMatch::embeddingId).containsExactly("other"));
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings())
+                .extracting(EmbeddingMatch::embeddingId)
+                .containsExactly("other"));
     }
 
     @Test

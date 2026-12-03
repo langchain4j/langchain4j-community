@@ -72,15 +72,13 @@ public class PostgresFilterMapper {
     }
 
     private String mapGreaterThan(IsGreaterThan isGreaterThan) {
-        return String.format(
-                "%s > %s", formatKey(isGreaterThan.key()), formatValue(isGreaterThan.comparisonValue()));
+        return String.format("%s > %s", formatKey(isGreaterThan.key()), formatValue(isGreaterThan.comparisonValue()));
     }
 
     private String mapGreaterThanOrEqual(IsGreaterThanOrEqualTo isGreaterThanOrEqualTo) {
         return String.format(
                 "%s >= %s",
-                formatKey(isGreaterThanOrEqualTo.key()),
-                formatValue(isGreaterThanOrEqualTo.comparisonValue()));
+                formatKey(isGreaterThanOrEqualTo.key()), formatValue(isGreaterThanOrEqualTo.comparisonValue()));
     }
 
     private String mapLessThan(IsLessThan isLessThan) {

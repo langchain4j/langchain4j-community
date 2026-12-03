@@ -36,8 +36,7 @@ class ClickHouseMetadataFilterMapperTest {
 
         WhereClause whereClause = mapper.map(metadataKey("name").isNotIn(List.of("a'", "b")));
 
-        assertThat(whereClause.sql())
-                .isEqualTo("((`name` NOT IN ({p0:String},{p1:String})) OR (`name` IS NULL))");
+        assertThat(whereClause.sql()).isEqualTo("((`name` NOT IN ({p0:String},{p1:String})) OR (`name` IS NULL))");
         assertThat(whereClause.parameters()).containsOnlyKeys("p0", "p1");
         assertThat(whereClause.parameters().values()).containsExactlyInAnyOrder("a'", "b");
     }
@@ -90,15 +89,13 @@ class ClickHouseMetadataFilterMapperTest {
     @Test
     void should_number_parameters_across_nested_filters() {
 
-        Filter filter = Filter.not(metadataKey("name")
-                .isEqualTo("a")
-                .or(metadataKey("name").isNotEqualTo("b")));
+        Filter filter = Filter.not(
+                metadataKey("name").isEqualTo("a").or(metadataKey("name").isNotEqualTo("b")));
 
         WhereClause whereClause = mapper.map(filter);
 
         String expression = "((`name` == {p0:String}) OR ((`name` <> {p1:String}) OR (`name` IS NULL)))";
-        assertThat(whereClause.sql())
-                .isEqualTo("((NOT " + expression + ") OR (" + expression + " IS NULL))");
+        assertThat(whereClause.sql()).isEqualTo("((NOT " + expression + ") OR (" + expression + " IS NULL))");
         assertThat(whereClause.parameters()).containsExactly(entry("p0", "a"), entry("p1", "b"));
     }
 }

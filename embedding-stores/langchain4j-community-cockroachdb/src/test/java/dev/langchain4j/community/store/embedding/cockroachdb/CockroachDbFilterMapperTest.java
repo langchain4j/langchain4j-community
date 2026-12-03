@@ -12,12 +12,15 @@ class CockroachDbFilterMapperTest {
 
     @Test
     void should_parenthesise_compound_conditions() {
-        assertThat(mapper.map(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
+        assertThat(mapper.map(metadataKey("tenant")
+                        .isEqualTo("a")
+                        .and(metadataKey("k").isNotEqualTo("x"))))
                 .isEqualTo("(((metadata->>'tenant')::text is not null and (metadata->>'tenant')::text = 'a')"
                         + " and ((metadata->>'k')::text is null or (metadata->>'k')::text != 'x'))");
         assertThat(mapper.map(metadataKey("k").isNotEqualTo("x")))
                 .isEqualTo("((metadata->>'k')::text is null or (metadata->>'k')::text != 'x')");
-        assertThat(mapper.map(Filter.not(metadataKey("k").isGreaterThan(1)).or(metadataKey("k").isLessThan(0))))
+        assertThat(mapper.map(Filter.not(metadataKey("k").isGreaterThan(1))
+                        .or(metadataKey("k").isLessThan(0))))
                 .isEqualTo("((not((metadata->>'k')::int > 1)) or (metadata->>'k')::int < 0)");
     }
 }

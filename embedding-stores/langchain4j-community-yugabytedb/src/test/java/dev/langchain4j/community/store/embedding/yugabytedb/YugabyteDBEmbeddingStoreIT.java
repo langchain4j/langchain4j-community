@@ -157,8 +157,7 @@ class YugabyteDBEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
         for (String value : values) {
             assertThat(searchNames(metadataKey("name").isEqualTo(value))).containsExactly(value);
         }
-        assertThat(searchNames(metadataKey("name").isIn("O'Brien")))
-                .containsExactly("O'Brien");
+        assertThat(searchNames(metadataKey("name").isIn("O'Brien"))).containsExactly("O'Brien");
         assertThat(searchNames(metadataKey("name").containsString("."))).containsExactly("x.y");
         assertThat(searchNames(metadataKey("name").containsString("%"))).containsExactly("50%");
     }
@@ -169,16 +168,30 @@ class YugabyteDBEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
         // given
         Embedding embedding = embeddingModel.embed("test").content();
         for (String tenant : List.of("a", "b")) {
-            embeddingStore().add(embedding, TextSegment.from(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
-            embeddingStore().add(embedding, TextSegment.from(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+            embeddingStore()
+                    .add(
+                            embedding,
+                            TextSegment.from(
+                                    tenant + "-x",
+                                    new Metadata().put("tenant", tenant).put("k", "x")));
+            embeddingStore()
+                    .add(
+                            embedding,
+                            TextSegment.from(
+                                    tenant + "-y",
+                                    new Metadata().put("tenant", tenant).put("k", "y")));
             embeddingStore().add(embedding, TextSegment.from(tenant + "-none", new Metadata().put("tenant", tenant)));
         }
         awaitUntilAsserted(() -> assertThat(getAllEmbeddings()).hasSize(6));
 
         // then
-        assertThat(searchTexts(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
+        assertThat(searchTexts(metadataKey("tenant")
+                        .isEqualTo("a")
+                        .and(metadataKey("k").isNotEqualTo("x"))))
                 .containsExactlyInAnyOrder("a-y", "a-none");
-        assertThat(searchTexts(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x"))))
+        assertThat(searchTexts(metadataKey("tenant")
+                        .isEqualTo("a")
+                        .and(metadataKey("k").isNotIn("x"))))
                 .containsExactlyInAnyOrder("a-y", "a-none");
     }
 

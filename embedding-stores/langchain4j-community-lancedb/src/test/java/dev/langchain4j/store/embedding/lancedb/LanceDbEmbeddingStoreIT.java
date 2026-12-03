@@ -81,7 +81,8 @@ class LanceDbEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
     void should_select_only_the_given_ids_when_ids_contain_special_characters() throws Exception {
 
         // given
-        LanceNamespace namespace = LanceNamespace.connect("dir", Map.of("root", tempDir.toString()), new RootAllocator());
+        LanceNamespace namespace =
+                LanceNamespace.connect("dir", Map.of("root", tempDir.toString()), new RootAllocator());
         String tableName = "test-ids-" + System.nanoTime();
         LanceDbEmbeddingStore store = new LanceDbEmbeddingStore(namespace, tableName, 2);
         List<String> ids = List.of("a'b", "c\\d", "plain");
@@ -96,7 +97,8 @@ class LanceDbEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
     void should_match_filter_values_with_special_characters_literally() throws Exception {
 
         // given
-        LanceNamespace namespace = LanceNamespace.connect("dir", Map.of("root", tempDir.toString()), new RootAllocator());
+        LanceNamespace namespace =
+                LanceNamespace.connect("dir", Map.of("root", tempDir.toString()), new RootAllocator());
         String tableName = "test-values-" + System.nanoTime();
         LanceDbEmbeddingStore store = new LanceDbEmbeddingStore(namespace, tableName, 2);
         List<String> values = List.of("O'Brien", "back\\slash", "plain");

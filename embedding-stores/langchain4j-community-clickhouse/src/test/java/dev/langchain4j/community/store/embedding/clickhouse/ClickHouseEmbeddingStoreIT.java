@@ -102,8 +102,8 @@ class ClickHouseEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
     void should_match_filter_values_with_special_characters_literally() {
 
         // given
-        List<String> names = List.of(
-                "O'Brien", "back\\slash", "tab\there", "line\nbreak", "50%", "under_score", "`tick`", "plain");
+        List<String> names =
+                List.of("O'Brien", "back\\slash", "tab\there", "line\nbreak", "50%", "under_score", "`tick`", "plain");
         refreshEmbeddingStore(List.of(new Metadata().put("name", "any")), List.of());
         Embedding embedding = embeddingModel.embed("test").content();
         for (String name : names) {

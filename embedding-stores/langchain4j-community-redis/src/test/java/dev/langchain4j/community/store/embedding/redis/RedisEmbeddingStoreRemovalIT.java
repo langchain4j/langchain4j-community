@@ -93,8 +93,9 @@ class RedisEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         embeddingStore().remove("a*b");
 
         // then
-        awaitUntilAsserted(() ->
-                assertThat(getAllEmbeddings()).extracting(EmbeddingMatch::embeddingId).containsExactly("other"));
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings())
+                .extracting(EmbeddingMatch::embeddingId)
+                .containsExactly("other"));
     }
 
     @BeforeAll

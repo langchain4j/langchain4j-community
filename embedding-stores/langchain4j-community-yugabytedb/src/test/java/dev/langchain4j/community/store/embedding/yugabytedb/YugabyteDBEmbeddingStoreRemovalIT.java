@@ -202,14 +202,19 @@ class YugabyteDBEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         List<String> types = List.of("a'b", "x.y", "plain");
         for (int i = 0; i < types.size(); i++) {
             columnStore.add(
-                    embedding, TextSegment.from(types.get(i), new Metadata().put("type", types.get(i)).put("count", i)));
+                    embedding,
+                    TextSegment.from(
+                            types.get(i),
+                            new Metadata().put("type", types.get(i)).put("count", i)));
         }
 
         // then
-        assertThat(searchTypes(columnStore, metadataKey("type").isEqualTo("a'b"))).containsExactly("a'b");
+        assertThat(searchTypes(columnStore, metadataKey("type").isEqualTo("a'b")))
+                .containsExactly("a'b");
         assertThat(searchTypes(columnStore, metadataKey("count").isGreaterThan(0)))
                 .containsExactlyInAnyOrder("x.y", "plain");
-        assertThat(searchTypes(columnStore, metadataKey("type").containsString("."))).containsExactly("x.y");
+        assertThat(searchTypes(columnStore, metadataKey("type").containsString(".")))
+                .containsExactly("x.y");
 
         // when
         columnStore.removeAll(metadataKey("type").isIn("a'b"));
@@ -231,9 +236,17 @@ class YugabyteDBEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         addTenantRows(columnStore);
 
         // then
-        assertThat(searchTexts(columnStore, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
+        assertThat(searchTexts(
+                        columnStore,
+                        metadataKey("tenant")
+                                .isEqualTo("a")
+                                .and(metadataKey("k").isNotEqualTo("x"))))
                 .containsExactlyInAnyOrder("a-y", "a-none");
-        assertThat(searchTexts(columnStore, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x"))))
+        assertThat(searchTexts(
+                        columnStore,
+                        metadataKey("tenant")
+                                .isEqualTo("a")
+                                .and(metadataKey("k").isNotIn("x"))))
                 .containsExactlyInAnyOrder("a-y", "a-none");
     }
 
@@ -258,8 +271,14 @@ class YugabyteDBEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
     private void addTenantRows(YugabyteDBEmbeddingStore embeddingStore) {
         Embedding embedding = embeddingModel.embed("test").content();
         for (String tenant : List.of("a", "b")) {
-            embeddingStore.add(embedding, TextSegment.from(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
-            embeddingStore.add(embedding, TextSegment.from(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+            embeddingStore.add(
+                    embedding,
+                    TextSegment.from(
+                            tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
+            embeddingStore.add(
+                    embedding,
+                    TextSegment.from(
+                            tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
             embeddingStore.add(embedding, TextSegment.from(tenant + "-none", new Metadata().put("tenant", tenant)));
         }
     }
@@ -270,13 +289,15 @@ class YugabyteDBEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         addTenantRows(embeddingStore);
 
         // when
-        embeddingStore.removeAll(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")));
+        embeddingStore.removeAll(
+                metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")));
 
         // then
         assertThat(searchTexts(embeddingStore, null)).containsExactlyInAnyOrder("a-x", "b-x", "b-y", "b-none");
 
         // when
-        embeddingStore.removeAll(metadataKey("tenant").isEqualTo("b").and(metadataKey("k").isNotIn("x")));
+        embeddingStore.removeAll(
+                metadataKey("tenant").isEqualTo("b").and(metadataKey("k").isNotIn("x")));
 
         // then
         assertThat(searchTexts(embeddingStore, null)).containsExactlyInAnyOrder("a-x", "b-x");

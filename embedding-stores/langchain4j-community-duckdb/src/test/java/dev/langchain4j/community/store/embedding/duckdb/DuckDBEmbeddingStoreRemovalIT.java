@@ -38,9 +38,19 @@ public class DuckDBEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         DuckDBEmbeddingStore store = storeWithTenantRows();
 
         // then
-        assertThat(searchTexts(store, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")), 0))
+        assertThat(searchTexts(
+                        store,
+                        metadataKey("tenant")
+                                .isEqualTo("a")
+                                .and(metadataKey("k").isNotEqualTo("x")),
+                        0))
                 .containsExactlyInAnyOrder("a-y", "a-none");
-        assertThat(searchTexts(store, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x")), 0))
+        assertThat(searchTexts(
+                        store,
+                        metadataKey("tenant")
+                                .isEqualTo("a")
+                                .and(metadataKey("k").isNotIn("x")),
+                        0))
                 .containsExactlyInAnyOrder("a-y", "a-none");
     }
 
@@ -51,13 +61,15 @@ public class DuckDBEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         DuckDBEmbeddingStore store = storeWithTenantRows();
 
         // when
-        store.removeAll(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")));
+        store.removeAll(
+                metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")));
 
         // then
         assertThat(searchTexts(store, null, 0)).containsExactlyInAnyOrder("a-x", "b-x", "b-y", "b-none");
 
         // when
-        store.removeAll(metadataKey("tenant").isEqualTo("b").and(metadataKey("k").isNotIn("x")));
+        store.removeAll(
+                metadataKey("tenant").isEqualTo("b").and(metadataKey("k").isNotIn("x")));
 
         // then
         assertThat(searchTexts(store, null, 0)).containsExactlyInAnyOrder("a-x", "b-x");
@@ -80,8 +92,14 @@ public class DuckDBEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         DuckDBEmbeddingStore store = DuckDBEmbeddingStore.inMemory();
         Embedding embedding = new Embedding(new float[] {1, 0, 0});
         for (String tenant : List.of("a", "b")) {
-            store.add(embedding, TextSegment.from(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
-            store.add(embedding, TextSegment.from(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+            store.add(
+                    embedding,
+                    TextSegment.from(
+                            tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
+            store.add(
+                    embedding,
+                    TextSegment.from(
+                            tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
             store.add(embedding, TextSegment.from(tenant + "-none", new Metadata().put("tenant", tenant)));
         }
         return store;

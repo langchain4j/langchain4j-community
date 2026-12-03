@@ -8,8 +8,8 @@ import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2QuantizedEmbeddingModel;
-import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
+import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingStoreWithRemovalIT;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
@@ -109,8 +109,14 @@ class OceanBaseEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
     private void addTenantRows() {
         Embedding embedding = embeddingModel.embed("test").content();
         for (String tenant : List.of("a", "b")) {
-            embeddingStore.add(embedding, TextSegment.from(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
-            embeddingStore.add(embedding, TextSegment.from(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+            embeddingStore.add(
+                    embedding,
+                    TextSegment.from(
+                            tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
+            embeddingStore.add(
+                    embedding,
+                    TextSegment.from(
+                            tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
         }
     }
 

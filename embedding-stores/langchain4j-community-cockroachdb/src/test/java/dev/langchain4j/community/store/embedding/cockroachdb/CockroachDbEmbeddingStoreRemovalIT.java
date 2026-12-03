@@ -67,9 +67,17 @@ class CockroachDbEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         addRows(store, "b");
 
         // then
-        assertThat(searchTexts(store, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x"))))
+        assertThat(searchTexts(
+                        store,
+                        metadataKey("tenant")
+                                .isEqualTo("a")
+                                .and(metadataKey("k").isNotEqualTo("x"))))
                 .containsExactlyInAnyOrder("a-y", "a-none");
-        assertThat(searchTexts(store, metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x"))))
+        assertThat(searchTexts(
+                        store,
+                        metadataKey("tenant")
+                                .isEqualTo("a")
+                                .and(metadataKey("k").isNotIn("x"))))
                 .containsExactlyInAnyOrder("a-y", "a-none");
     }
 
@@ -81,13 +89,15 @@ class CockroachDbEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         addRows(store, "b");
 
         // when
-        store.removeAll(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")));
+        store.removeAll(
+                metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")));
 
         // then
         assertThat(searchTexts(store, null)).containsExactlyInAnyOrder("a-x", "b-x", "b-y", "b-none");
 
         // when
-        store.removeAll(metadataKey("tenant").isEqualTo("b").and(metadataKey("k").isNotIn("x")));
+        store.removeAll(
+                metadataKey("tenant").isEqualTo("b").and(metadataKey("k").isNotIn("x")));
 
         // then
         assertThat(searchTexts(store, null)).containsExactlyInAnyOrder("a-x", "b-x");
@@ -140,8 +150,14 @@ class CockroachDbEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
 
     private static void addRows(CockroachDbEmbeddingStore embeddingStore, String tenant) {
         Embedding embedding = MODEL.embed("test").content();
-        embeddingStore.add(embedding, TextSegment.from(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
-        embeddingStore.add(embedding, TextSegment.from(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+        embeddingStore.add(
+                embedding,
+                TextSegment.from(
+                        tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
+        embeddingStore.add(
+                embedding,
+                TextSegment.from(
+                        tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
         embeddingStore.add(embedding, TextSegment.from(tenant + "-none", new Metadata().put("tenant", tenant)));
     }
 

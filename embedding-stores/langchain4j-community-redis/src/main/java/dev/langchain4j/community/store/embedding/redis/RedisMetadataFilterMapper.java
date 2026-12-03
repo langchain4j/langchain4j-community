@@ -201,7 +201,8 @@ class RedisMetadataFilterMapper {
 
         if (fieldType instanceof NumericField) {
             return toKeyPrefix(key)
-                    + Boundary.NUMERIC_BOUNDARY.toRangeString(leftValue.toQueryValue(key), rightValue.toQueryValue(key));
+                    + Boundary.NUMERIC_BOUNDARY.toRangeString(
+                            leftValue.toQueryValue(key), rightValue.toQueryValue(key));
         } else {
             throw new UnsupportedOperationException(
                     "Redis do not support non-Numeric range search, fieldType: " + fieldType);
@@ -249,8 +250,8 @@ class RedisMetadataFilterMapper {
     private static String toNumber(String key, Object value) {
         String number = value.toString();
         if (!NUMBER.matcher(number).matches()) {
-            throw new IllegalArgumentException(
-                    "Metadata key '" + key + "' is a numeric field, but the filter value '" + value + "' is not a number");
+            throw new IllegalArgumentException("Metadata key '" + key + "' is a numeric field, but the filter value '"
+                    + value + "' is not a number");
         }
         return number;
     }

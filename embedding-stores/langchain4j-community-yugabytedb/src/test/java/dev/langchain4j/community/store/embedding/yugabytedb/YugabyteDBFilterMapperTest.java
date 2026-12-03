@@ -15,12 +15,10 @@ class YugabyteDBFilterMapperTest {
     @Test
     void should_bind_numbers_as_parameters() {
 
-        WhereClause whereClause = jsonMapper.map(metadataKey("age")
-                .isGreaterThan(20)
-                .and(metadataKey("price").isLessThanOrEqualTo(1.5)));
+        WhereClause whereClause = jsonMapper.map(
+                metadataKey("age").isGreaterThan(20).and(metadataKey("price").isLessThanOrEqualTo(1.5)));
 
-        assertThat(whereClause.sql())
-                .isEqualTo("((metadata->>'age')::int > ? and (metadata->>'price')::float8 <= ?)");
+        assertThat(whereClause.sql()).isEqualTo("((metadata->>'age')::int > ? and (metadata->>'price')::float8 <= ?)");
         assertThat(whereClause.parameters()).containsExactly("20", "1.5");
     }
 
@@ -47,14 +45,16 @@ class YugabyteDBFilterMapperTest {
 
         WhereClause notEqual = jsonMapper.map(
                 metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotEqualTo("x")));
-        WhereClause notIn =
-                columnMapper.map(metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x")));
-        WhereClause not = columnMapper.map(Filter.not(metadataKey("k").isGreaterThan(1)).or(metadataKey("k").isLessThan(0)));
+        WhereClause notIn = columnMapper.map(
+                metadataKey("tenant").isEqualTo("a").and(metadataKey("k").isNotIn("x")));
+        WhereClause not = columnMapper.map(Filter.not(metadataKey("k").isGreaterThan(1))
+                .or(metadataKey("k").isLessThan(0)));
 
         assertThat(notEqual.sql())
                 .isEqualTo("(((metadata->>'tenant')::text is not null and (metadata->>'tenant')::text = ?)"
                         + " and ((metadata->>'k')::text is null or (metadata->>'k')::text != ?))");
-        assertThat(notIn.sql()).isEqualTo("((tenant::text is not null and tenant::text = ?) and (k is null or k not in (?)))");
+        assertThat(notIn.sql())
+                .isEqualTo("((tenant::text is not null and tenant::text = ?) and (k is null or k not in (?)))");
         assertThat(not.sql()).isEqualTo("((not(k::int > ?)) or k::int < ?)");
     }
 }
