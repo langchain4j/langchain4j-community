@@ -9,12 +9,15 @@ import static dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metad
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.redis.testcontainers.RedisContainer;
+import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2QuantizedEmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingStoreWithRemovalIT;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -56,6 +59,42 @@ class RedisEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
         embeddingStore().removeAll(metadataKey("type").isEqualTo("nonexistent"));
 
         awaitUntilAsserted(() -> assertThat(getAllEmbeddings()).hasSize(1));
+    }
+
+    @Test
+    void should_remove_only_matching_documents_when_filter_value_contains_special_characters() {
+
+        // given
+        Embedding embedding = embeddingModel().embed("test").content();
+        for (String type : List.of("a'b", "x|y", "foo bar", "plain")) {
+            embeddingStore().add(embedding, TextSegment.from(type, new Metadata().put("type", type)));
+        }
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings()).hasSize(4));
+
+        // when
+        embeddingStore().removeAll(metadataKey("type").isEqualTo("a'b"));
+        embeddingStore().removeAll(metadataKey("type").isIn("x|y", "foo bar"));
+
+        // then
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings())
+                .extracting(match -> match.embedded().metadata().getString("type"))
+                .containsExactly("plain"));
+    }
+
+    @Test
+    void should_remove_only_the_given_ids_when_ids_contain_special_characters() {
+
+        // given
+        Embedding embedding = embeddingModel().embed("test").content();
+        embeddingStore().addAll(List.of("a*b", "other"), List.of(embedding, embedding), null);
+        awaitUntilAsserted(() -> assertThat(getAllEmbeddings()).hasSize(2));
+
+        // when
+        embeddingStore().remove("a*b");
+
+        // then
+        awaitUntilAsserted(() ->
+                assertThat(getAllEmbeddings()).extracting(EmbeddingMatch::embeddingId).containsExactly("other"));
     }
 
     @BeforeAll

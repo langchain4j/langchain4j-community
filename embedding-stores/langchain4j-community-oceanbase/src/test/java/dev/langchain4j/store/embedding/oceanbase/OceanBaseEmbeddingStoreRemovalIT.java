@@ -1,13 +1,21 @@
 package dev.langchain4j.store.embedding.oceanbase;
 
+import static dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metadataKey;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.langchain4j.data.document.Metadata;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2QuantizedEmbeddingModel;
 import dev.langchain4j.store.embedding.EmbeddingStore;
+import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingStoreWithRemovalIT;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 /**
  * Integration test for OceanBase embedding store removal operations.
@@ -84,5 +92,32 @@ class OceanBaseEmbeddingStoreRemovalIT extends EmbeddingStoreWithRemovalIT {
     @Override
     protected boolean supportsRemoveAll() {
         return true; // OceanBase supports removeAll()
+    }
+
+    @Test
+    void should_remove_only_matching_rows_when_filter_value_contains_special_characters() {
+        addTenantRows();
+        embeddingStore.add(
+                embeddingModel.embed("test").content(),
+                TextSegment.from("a-quote", new Metadata().put("tenant", "a").put("k", "x\\'y")));
+
+        embeddingStore.removeAll(metadataKey("k").isEqualTo("x\\'y"));
+
+        assertThat(texts()).containsExactlyInAnyOrder("a-x", "a-y", "b-x", "b-y");
+    }
+
+    private void addTenantRows() {
+        Embedding embedding = embeddingModel.embed("test").content();
+        for (String tenant : List.of("a", "b")) {
+            embeddingStore.add(embedding, TextSegment.from(tenant + "-x", new Metadata().put("tenant", tenant).put("k", "x")));
+            embeddingStore.add(embedding, TextSegment.from(tenant + "-y", new Metadata().put("tenant", tenant).put("k", "y")));
+        }
+    }
+
+    private List<String> texts() {
+        return getAllEmbeddings().stream()
+                .map(EmbeddingMatch::embedded)
+                .map(TextSegment::text)
+                .toList();
     }
 }

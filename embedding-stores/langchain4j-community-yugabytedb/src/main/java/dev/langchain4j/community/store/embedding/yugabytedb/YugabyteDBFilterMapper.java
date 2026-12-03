@@ -7,7 +7,9 @@ import dev.langchain4j.store.embedding.filter.comparison.*;
 import dev.langchain4j.store.embedding.filter.logical.And;
 import dev.langchain4j.store.embedding.filter.logical.Not;
 import dev.langchain4j.store.embedding.filter.logical.Or;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -30,123 +32,126 @@ abstract class YugabyteDBFilterMapper {
             Boolean.class, "boolean",
             Object.class, "text");
 
-    public String map(Filter filter) {
+    WhereClause map(Filter filter) {
+        List<String> parameters = new ArrayList<>();
+        String sql = map(filter, parameters);
+        return new WhereClause(sql, parameters);
+    }
+
+    private String map(Filter filter, List<String> parameters) {
         if (filter instanceof ContainsString string) {
-            return mapContains(string);
+            return mapContains(string, parameters);
         } else if (filter instanceof IsEqualTo to3) {
-            return mapEqual(to3);
+            return mapEqual(to3, parameters);
         } else if (filter instanceof IsNotEqualTo to2) {
-            return mapNotEqual(to2);
+            return mapNotEqual(to2, parameters);
         } else if (filter instanceof IsGreaterThan than1) {
-            return mapGreaterThan(than1);
+            return mapGreaterThan(than1, parameters);
         } else if (filter instanceof IsGreaterThanOrEqualTo to1) {
-            return mapGreaterThanOrEqual(to1);
+            return mapGreaterThanOrEqual(to1, parameters);
         } else if (filter instanceof IsLessThan than) {
-            return mapLessThan(than);
+            return mapLessThan(than, parameters);
         } else if (filter instanceof IsLessThanOrEqualTo to) {
-            return mapLessThanOrEqual(to);
+            return mapLessThanOrEqual(to, parameters);
         } else if (filter instanceof IsIn in1) {
-            return mapIn(in1);
+            return mapIn(in1, parameters);
         } else if (filter instanceof IsNotIn in) {
-            return mapNotIn(in);
+            return mapNotIn(in, parameters);
         } else if (filter instanceof And and) {
-            return mapAnd(and);
+            return mapAnd(and, parameters);
         } else if (filter instanceof Not not) {
-            return mapNot(not);
+            return mapNot(not, parameters);
         } else if (filter instanceof Or or) {
-            return mapOr(or);
+            return mapOr(or, parameters);
         } else {
             throw new UnsupportedOperationException(
                     "Unsupported filter type: " + filter.getClass().getName());
         }
     }
 
-    private String mapContains(ContainsString containsString) {
+    private String mapContains(ContainsString containsString, List<String> parameters) {
         String key =
                 formatKey(containsString.key(), containsString.comparisonValue().getClass());
-        return format("%s is not null and %s ~ %s", key, key, formatValue(containsString.comparisonValue()));
+        return format(
+                "(%s is not null and position(%s in %s) > 0)",
+                key, formatValue(containsString.comparisonValue(), parameters), key);
     }
 
-    private String mapEqual(IsEqualTo isEqualTo) {
+    private String mapEqual(IsEqualTo isEqualTo, List<String> parameters) {
         String key = formatKey(isEqualTo.key(), isEqualTo.comparisonValue().getClass());
-        return format("%s is not null and %s = %s", key, key, formatValue(isEqualTo.comparisonValue()));
+        return format("(%s is not null and %s = %s)", key, key, formatValue(isEqualTo.comparisonValue(), parameters));
     }
 
-    private String mapNotEqual(IsNotEqualTo isNotEqualTo) {
+    private String mapNotEqual(IsNotEqualTo isNotEqualTo, List<String> parameters) {
         String key =
                 formatKey(isNotEqualTo.key(), isNotEqualTo.comparisonValue().getClass());
-        return format("%s is null or %s != %s", key, key, formatValue(isNotEqualTo.comparisonValue()));
+        return format("(%s is null or %s != %s)", key, key, formatValue(isNotEqualTo.comparisonValue(), parameters));
     }
 
-    private String mapGreaterThan(IsGreaterThan isGreaterThan) {
+    private String mapGreaterThan(IsGreaterThan isGreaterThan, List<String> parameters) {
         return format(
                 "%s > %s",
                 formatKey(isGreaterThan.key(), isGreaterThan.comparisonValue().getClass()),
-                formatValue(isGreaterThan.comparisonValue()));
+                formatValue(isGreaterThan.comparisonValue(), parameters));
     }
 
-    private String mapGreaterThanOrEqual(IsGreaterThanOrEqualTo isGreaterThanOrEqualTo) {
+    private String mapGreaterThanOrEqual(IsGreaterThanOrEqualTo isGreaterThanOrEqualTo, List<String> parameters) {
         return format(
                 "%s >= %s",
                 formatKey(
                         isGreaterThanOrEqualTo.key(),
                         isGreaterThanOrEqualTo.comparisonValue().getClass()),
-                formatValue(isGreaterThanOrEqualTo.comparisonValue()));
+                formatValue(isGreaterThanOrEqualTo.comparisonValue(), parameters));
     }
 
-    private String mapLessThan(IsLessThan isLessThan) {
+    private String mapLessThan(IsLessThan isLessThan, List<String> parameters) {
         return format(
                 "%s < %s",
                 formatKey(isLessThan.key(), isLessThan.comparisonValue().getClass()),
-                formatValue(isLessThan.comparisonValue()));
+                formatValue(isLessThan.comparisonValue(), parameters));
     }
 
-    private String mapLessThanOrEqual(IsLessThanOrEqualTo isLessThanOrEqualTo) {
+    private String mapLessThanOrEqual(IsLessThanOrEqualTo isLessThanOrEqualTo, List<String> parameters) {
         return format(
                 "%s <= %s",
                 formatKey(
                         isLessThanOrEqualTo.key(),
                         isLessThanOrEqualTo.comparisonValue().getClass()),
-                formatValue(isLessThanOrEqualTo.comparisonValue()));
+                formatValue(isLessThanOrEqualTo.comparisonValue(), parameters));
     }
 
-    private String mapIn(IsIn isIn) {
-        return format("%s in %s", formatKeyAsString(isIn.key()), formatValuesAsString(isIn.comparisonValues()));
+    private String mapIn(IsIn isIn, List<String> parameters) {
+        return format("%s in %s", formatKeyAsString(isIn.key()), formatValuesAsString(isIn.comparisonValues(), parameters));
     }
 
-    private String mapNotIn(IsNotIn isNotIn) {
+    private String mapNotIn(IsNotIn isNotIn, List<String> parameters) {
         String key = formatKeyAsString(isNotIn.key());
-        return format("%s is null or %s not in %s", key, key, formatValuesAsString(isNotIn.comparisonValues()));
+        return format(
+                "(%s is null or %s not in %s)", key, key, formatValuesAsString(isNotIn.comparisonValues(), parameters));
     }
 
-    private String mapAnd(And and) {
-        return format("%s and %s", map(and.left()), map(and.right()));
+    private String mapAnd(And and, List<String> parameters) {
+        return format("(%s and %s)", map(and.left(), parameters), map(and.right(), parameters));
     }
 
-    private String mapNot(Not not) {
-        return format("not(%s)", map(not.expression()));
+    private String mapNot(Not not, List<String> parameters) {
+        return format("(not(%s))", map(not.expression(), parameters));
     }
 
-    private String mapOr(Or or) {
-        return format("(%s or %s)", map(or.left()), map(or.right()));
+    private String mapOr(Or or, List<String> parameters) {
+        return format("(%s or %s)", map(or.left(), parameters), map(or.right(), parameters));
     }
 
     abstract String formatKey(String key, Class<?> valueType);
 
     abstract String formatKeyAsString(String key);
 
-    String formatValue(Object value) {
-        if (value instanceof String stringValue) {
-            final String escapedValue = stringValue.replace("'", "''");
-            return "'" + escapedValue + "'";
-        } else if (value instanceof UUID) {
-            return "'" + value + "'";
-        } else {
-            return value.toString();
-        }
+    private static String formatValue(Object value, List<String> parameters) {
+        parameters.add(String.valueOf(value));
+        return "?";
     }
 
-    String formatValuesAsString(Collection<?> values) {
-        return "(" + values.stream().map(v -> format("'%s'", v)).collect(Collectors.joining(",")) + ")";
+    private static String formatValuesAsString(Collection<?> values, List<String> parameters) {
+        return "(" + values.stream().map(v -> formatValue(v, parameters)).collect(Collectors.joining(",")) + ")";
     }
 }

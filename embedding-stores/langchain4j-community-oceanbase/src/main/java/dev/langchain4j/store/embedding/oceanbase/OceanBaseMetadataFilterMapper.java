@@ -19,7 +19,6 @@ import dev.langchain4j.store.embedding.filter.logical.Or;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.UUID;
 
 class OceanBaseMetadataFilterMapper {
 
@@ -33,33 +32,39 @@ class OceanBaseMetadataFilterMapper {
      *
      * @param filter          The filter to convert
      * @param fieldDefinition Field definition containing table column names
-     * @return SQL WHERE clause expression
+     * @return SQL WHERE clause expression with {@code ?} placeholders, and the values to bind to them
      */
-    static String map(Filter filter, FieldDefinition fieldDefinition) {
+    static WhereClause map(Filter filter, FieldDefinition fieldDefinition) {
+        List<Object> parameters = new ArrayList<>();
+        String sql = map(filter, fieldDefinition, parameters);
+        return new WhereClause(sql, parameters);
+    }
+
+    private static String map(Filter filter, FieldDefinition fieldDefinition, List<Object> parameters) {
         if (filter instanceof ContainsString containsString) {
-            return mapContains(containsString, fieldDefinition);
+            return mapContains(containsString, fieldDefinition, parameters);
         } else if (filter instanceof IsEqualTo isEqualTo) {
-            return mapEqual(isEqualTo, fieldDefinition);
+            return mapEqual(isEqualTo, fieldDefinition, parameters);
         } else if (filter instanceof IsNotEqualTo isNotEqualTo) {
-            return mapNotEqual(isNotEqualTo, fieldDefinition);
+            return mapNotEqual(isNotEqualTo, fieldDefinition, parameters);
         } else if (filter instanceof IsGreaterThan isGreaterThan) {
-            return mapGreaterThan(isGreaterThan, fieldDefinition);
+            return mapGreaterThan(isGreaterThan, fieldDefinition, parameters);
         } else if (filter instanceof IsGreaterThanOrEqualTo isGreaterThanOrEqualTo) {
-            return mapGreaterThanOrEqual(isGreaterThanOrEqualTo, fieldDefinition);
+            return mapGreaterThanOrEqual(isGreaterThanOrEqualTo, fieldDefinition, parameters);
         } else if (filter instanceof IsLessThan isLessThan) {
-            return mapLessThan(isLessThan, fieldDefinition);
+            return mapLessThan(isLessThan, fieldDefinition, parameters);
         } else if (filter instanceof IsLessThanOrEqualTo isLessThanOrEqualTo) {
-            return mapLessThanOrEqual(isLessThanOrEqualTo, fieldDefinition);
+            return mapLessThanOrEqual(isLessThanOrEqualTo, fieldDefinition, parameters);
         } else if (filter instanceof IsIn isIn) {
-            return mapIn(isIn, fieldDefinition);
+            return mapIn(isIn, fieldDefinition, parameters);
         } else if (filter instanceof IsNotIn isNotIn) {
-            return mapNotIn(isNotIn, fieldDefinition);
+            return mapNotIn(isNotIn, fieldDefinition, parameters);
         } else if (filter instanceof And and) {
-            return mapAnd(and, fieldDefinition);
+            return mapAnd(and, fieldDefinition, parameters);
         } else if (filter instanceof Not not) {
-            return mapNot(not, fieldDefinition);
+            return mapNot(not, fieldDefinition, parameters);
         } else if (filter instanceof Or or) {
-            return mapOr(or, fieldDefinition);
+            return mapOr(or, fieldDefinition, parameters);
         } else {
             throw new UnsupportedOperationException(
                     "Unsupported filter type: " + filter.getClass().getName());
@@ -94,21 +99,22 @@ class OceanBaseMetadataFilterMapper {
         } else {
             // Metadata field - use JSON_EXTRACT
             // Return the expression that will be used for comparison
-            return format("JSON_UNQUOTE(JSON_EXTRACT(%s, '$.%s'))", fieldDefinition.getMetadataFieldName(), key);
+            return format("JSON_UNQUOTE(JSON_EXTRACT(%s, %s))", fieldDefinition.getMetadataFieldName(), jsonPath(key));
         }
     }
 
-    private static String mapContains(ContainsString containsString, FieldDefinition fieldDefinition) {
+    private static String mapContains(ContainsString containsString, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(containsString.key(), fieldDefinition);
-        return format("%s LIKE %s", keyExpr, formatValue("%" + containsString.comparisonValue() + "%"));
+        return format(
+                "%s LIKE %s ESCAPE '!'", keyExpr, formatValue(likePattern(containsString.comparisonValue()), parameters));
     }
 
-    private static String mapEqual(IsEqualTo isEqualTo, FieldDefinition fieldDefinition) {
+    private static String mapEqual(IsEqualTo isEqualTo, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(isEqualTo.key(), fieldDefinition);
-        return format("%s = %s", keyExpr, formatValue(isEqualTo.comparisonValue()));
+        return format("%s = %s", keyExpr, formatValue(isEqualTo.comparisonValue(), parameters));
     }
 
-    private static String mapNotEqual(IsNotEqualTo isNotEqualTo, FieldDefinition fieldDefinition) {
+    private static String mapNotEqual(IsNotEqualTo isNotEqualTo, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(isNotEqualTo.key(), fieldDefinition);
         // For metadata fields, NOT EQUAL should also include NULL values
         // (when the field doesn't exist in metadata)
@@ -116,34 +122,34 @@ class OceanBaseMetadataFilterMapper {
             String jsonExtractExpr = extractJsonExtractExpression(keyExpr);
             // NOT EQUAL should match: (field != value OR JSON_EXTRACT IS NULL)
             return format(
-                    "(%s != %s OR %s IS NULL)", keyExpr, formatValue(isNotEqualTo.comparisonValue()), jsonExtractExpr);
+                    "(%s != %s OR %s IS NULL)", keyExpr, formatValue(isNotEqualTo.comparisonValue(), parameters), jsonExtractExpr);
         }
         // For non-metadata fields, use standard NOT EQUAL
-        return format("%s != %s", keyExpr, formatValue(isNotEqualTo.comparisonValue()));
+        return format("%s != %s", keyExpr, formatValue(isNotEqualTo.comparisonValue(), parameters));
     }
 
-    private static String mapGreaterThan(IsGreaterThan isGreaterThan, FieldDefinition fieldDefinition) {
+    private static String mapGreaterThan(IsGreaterThan isGreaterThan, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(isGreaterThan.key(), fieldDefinition);
-        return format("%s > %s", keyExpr, formatValue(isGreaterThan.comparisonValue()));
+        return format("%s > %s", keyExpr, formatValue(isGreaterThan.comparisonValue(), parameters));
     }
 
     private static String mapGreaterThanOrEqual(
-            IsGreaterThanOrEqualTo isGreaterThanOrEqualTo, FieldDefinition fieldDefinition) {
+            IsGreaterThanOrEqualTo isGreaterThanOrEqualTo, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(isGreaterThanOrEqualTo.key(), fieldDefinition);
-        return format("%s >= %s", keyExpr, formatValue(isGreaterThanOrEqualTo.comparisonValue()));
+        return format("%s >= %s", keyExpr, formatValue(isGreaterThanOrEqualTo.comparisonValue(), parameters));
     }
 
-    private static String mapLessThan(IsLessThan isLessThan, FieldDefinition fieldDefinition) {
+    private static String mapLessThan(IsLessThan isLessThan, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(isLessThan.key(), fieldDefinition);
-        return format("%s < %s", keyExpr, formatValue(isLessThan.comparisonValue()));
+        return format("%s < %s", keyExpr, formatValue(isLessThan.comparisonValue(), parameters));
     }
 
-    private static String mapLessThanOrEqual(IsLessThanOrEqualTo isLessThanOrEqualTo, FieldDefinition fieldDefinition) {
+    private static String mapLessThanOrEqual(IsLessThanOrEqualTo isLessThanOrEqualTo, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(isLessThanOrEqualTo.key(), fieldDefinition);
-        return format("%s <= %s", keyExpr, formatValue(isLessThanOrEqualTo.comparisonValue()));
+        return format("%s <= %s", keyExpr, formatValue(isLessThanOrEqualTo.comparisonValue(), parameters));
     }
 
-    private static String mapIn(IsIn isIn, FieldDefinition fieldDefinition) {
+    private static String mapIn(IsIn isIn, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(isIn.key(), fieldDefinition);
         Collection<?> valuesCollection = isIn.comparisonValues();
         List<?> values =
@@ -155,12 +161,12 @@ class OceanBaseMetadataFilterMapper {
         // This works reliably for both table columns and JSON_EXTRACT results
         List<String> conditions = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
-            conditions.add(format("%s = %s", keyExpr, formatValue(values.get(i))));
+            conditions.add(format("%s = %s", keyExpr, formatValue(values.get(i), parameters)));
         }
         return "(" + String.join(" OR ", conditions) + ")";
     }
 
-    private static String mapNotIn(IsNotIn isNotIn, FieldDefinition fieldDefinition) {
+    private static String mapNotIn(IsNotIn isNotIn, FieldDefinition fieldDefinition, List<Object> parameters) {
         String keyExpr = convertKey(isNotIn.key(), fieldDefinition);
         Collection<?> valuesCollection = isNotIn.comparisonValues();
         List<?> values =
@@ -174,23 +180,23 @@ class OceanBaseMetadataFilterMapper {
             // Convert NOT IN to NOT (OR conditions) with NULL check
             List<String> conditions = new ArrayList<>();
             for (int i = 0; i < values.size(); i++) {
-                conditions.add(format("%s = %s", keyExpr, formatValue(values.get(i))));
+                conditions.add(format("%s = %s", keyExpr, formatValue(values.get(i), parameters)));
             }
             return format("(NOT (%s) OR %s IS NULL)", String.join(" OR ", conditions), jsonExtractExpr);
         }
         // For non-metadata fields, use standard NOT IN
         List<String> conditions = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
-            conditions.add(format("%s = %s", keyExpr, formatValue(values.get(i))));
+            conditions.add(format("%s = %s", keyExpr, formatValue(values.get(i), parameters)));
         }
         return "NOT (" + String.join(" OR ", conditions) + ")";
     }
 
-    private static String mapAnd(And and, FieldDefinition fieldDefinition) {
-        return format("(%s AND %s)", map(and.left(), fieldDefinition), map(and.right(), fieldDefinition));
+    private static String mapAnd(And and, FieldDefinition fieldDefinition, List<Object> parameters) {
+        return format("(%s AND %s)", map(and.left(), fieldDefinition, parameters), map(and.right(), fieldDefinition, parameters));
     }
 
-    private static String mapNot(Not not, FieldDefinition fieldDefinition) {
+    private static String mapNot(Not not, FieldDefinition fieldDefinition, List<Object> parameters) {
         Filter innerFilter = not.expression();
 
         // For metadata fields, NOT should also include NULL values
@@ -208,12 +214,14 @@ class OceanBaseMetadataFilterMapper {
                 // NOT (field = value) should be: (field != value OR JSON_EXTRACT IS NULL)
                 // When field doesn't exist, JSON_EXTRACT returns NULL
                 return format(
-                        "(%s != %s OR %s IS NULL)", keyExpr, formatValue(isEqualTo.comparisonValue()), jsonExtractExpr);
+                        "(%s != %s OR %s IS NULL)", keyExpr, formatValue(isEqualTo.comparisonValue(), parameters), jsonExtractExpr);
             } else if (innerFilter instanceof ContainsString containsString) {
                 // NOT (field LIKE '%value%') should be: (field NOT LIKE '%value%' OR JSON_EXTRACT IS NULL)
                 return format(
-                        "(%s NOT LIKE %s OR %s IS NULL)",
-                        keyExpr, formatValue("%" + containsString.comparisonValue() + "%"), jsonExtractExpr);
+                        "(%s NOT LIKE %s ESCAPE '!' OR %s IS NULL)",
+                        keyExpr,
+                        formatValue(likePattern(containsString.comparisonValue()), parameters),
+                        jsonExtractExpr);
             } else if (innerFilter instanceof IsIn isIn) {
                 // NOT (field IN (v1, v2, ...)) should be: (field NOT IN (v1, v2, ...) OR JSON_EXTRACT IS NULL)
                 Collection<?> valuesCollection = isIn.comparisonValues();
@@ -225,19 +233,19 @@ class OceanBaseMetadataFilterMapper {
                 }
                 List<String> valueStrings = new ArrayList<>();
                 for (Object value : values) {
-                    valueStrings.add(formatValue(value));
+                    valueStrings.add(formatValue(value, parameters));
                 }
                 return format(
                         "(%s NOT IN (%s) OR %s IS NULL)", keyExpr, String.join(", ", valueStrings), jsonExtractExpr);
             } else {
                 // For other comparison filters, use NOT with NULL check
-                String innerExpr = map(innerFilter, fieldDefinition);
+                String innerExpr = map(innerFilter, fieldDefinition, parameters);
                 return format("(NOT (%s) OR %s IS NULL)", innerExpr, jsonExtractExpr);
             }
         }
 
         // For non-metadata fields, use standard NOT
-        String innerExpr = map(innerFilter, fieldDefinition);
+        String innerExpr = map(innerFilter, fieldDefinition, parameters);
         return format("NOT (%s)", innerExpr);
     }
 
@@ -289,19 +297,22 @@ class OceanBaseMetadataFilterMapper {
         return null;
     }
 
-    private static String mapOr(Or or, FieldDefinition fieldDefinition) {
-        return format("(%s OR %s)", map(or.left(), fieldDefinition), map(or.right(), fieldDefinition));
+    private static String mapOr(Or or, FieldDefinition fieldDefinition, List<Object> parameters) {
+        return format("(%s OR %s)", map(or.left(), fieldDefinition, parameters), map(or.right(), fieldDefinition, parameters));
     }
 
-    private static String formatValue(Object value) {
-        if (value instanceof String stringValue) {
-            // Escape single quotes by replacing them with ''
-            final String escapedValue = stringValue.replace("'", "''");
-            return "'" + escapedValue + "'";
-        } else if (value instanceof UUID) {
-            return "'" + value + "'";
-        } else {
-            return value.toString();
-        }
+    private static String formatValue(Object value, List<Object> parameters) {
+        parameters.add(value instanceof Number || value instanceof Boolean ? value : String.valueOf(value));
+        return "?";
+    }
+
+    private static String likePattern(String value) {
+        return "%" + value.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
+
+    private static String jsonPath(String key) {
+        // the key is a quoted member of the JSON path, so it is always read as one name
+        String path = "$.\"" + key.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        return "'" + path.replace("\\", "\\\\").replace("'", "''") + "'";
     }
 }
