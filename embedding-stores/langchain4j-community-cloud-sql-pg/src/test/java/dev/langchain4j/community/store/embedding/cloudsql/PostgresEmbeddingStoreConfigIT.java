@@ -458,6 +458,7 @@ class PostgresEmbeddingStoreConfigIT {
         assertThat(searchStrings(metadataKey("string").containsString("_"))).containsExactly("under_score");
         assertThat(searchStrings(metadataKey("string").containsString("k\\s"))).containsExactly("back\\slash");
         assertThat(searchStrings(metadataKey("string").containsString("'b"))).containsExactly("O'Brien");
+    }
 
     @Test
     void should_match_only_rows_of_one_tenant_when_combining_filters() throws SQLException {
