@@ -86,6 +86,7 @@
         <module>web-search-engines/langchain4j-community-web-search-engine-deepseek</module>
         <module>web-search-engines/langchain4j-community-web-search-engine-sofya</module>
         <module>web-search-engines/langchain4j-community-web-search-engine-keenable</module>
+        <module>web-search-engines/langchain4j-community-web-search-engine-olostep</module>
 
         <!-- Integration of document loaders -->
         <module>document-loaders/langchain4j-community-document-loader-confluence</module>
