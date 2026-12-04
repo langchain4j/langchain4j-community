@@ -42,7 +42,7 @@
 
     <properties>
         <spring-boot.version>3.5.16</spring-boot.version>
-        <logback.version>1.5.32</logback.version>
+        <logback.version>1.6.8</logback.version>
     </properties>
 
     <!-- Introducing this pom.xml in order to manage Spring Boot dependencies -->
