@@ -48,7 +48,9 @@
             <groupId>io.valkey</groupId>
             <artifactId>valkey-glide</artifactId>
             <version>${valkey-glide.version}</version>
-            <classifier>${os.detected.classifier}</classifier>
+            <!-- The default (unclassified) artifact ships natives for every supported OS.
+                 A classifier would be interpolated by flatten-maven-plugin on the release
+                 machine and then pinned into the published POM (see #944). -->
         </dependency>
 
         <dependency>
@@ -121,15 +123,5 @@
         </dependency>
 
     </dependencies>
-
-    <build>
-        <extensions>
-            <extension>
-                <groupId>kr.motd.maven</groupId>
-                <artifactId>os-maven-plugin</artifactId>
-                <version>1.7.1</version>
-            </extension>
-        </extensions>
-    </build>
 
 </project>
