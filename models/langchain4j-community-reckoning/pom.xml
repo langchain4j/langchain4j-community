@@ -14,7 +14,7 @@
     <description>LangChain4j integration for the Reckoning inference server</description>
 
     <properties>
-        <reckoning.version>0.0.17</reckoning.version>
+        <reckoning.version>0.0.18-SNAPSHOT</reckoning.version>
     </properties>
 
     <dependencies>

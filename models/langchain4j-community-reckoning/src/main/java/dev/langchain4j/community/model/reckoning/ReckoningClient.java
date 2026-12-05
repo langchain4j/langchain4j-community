@@ -19,9 +19,13 @@ import retrofit2.converter.scalars.ScalarsConverterFactory;
 final class ReckoningClient {
 
     private final ChatApi chatApi;
+    private final ReckoningApi requestApi;
     private final ReckoningApi embeddingApi;
 
-    ReckoningClient(String baseUrl, String apiKey, Duration timeout) {
+    ReckoningClient(ReckoningHttpConfig config) {
+        String baseUrl = config.baseUrl();
+        String apiKey = config.apiKey();
+        Duration timeout = config.timeout();
         Objects.requireNonNull(baseUrl, "baseUrl");
         String normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
 
@@ -45,11 +49,16 @@ final class ReckoningClient {
                 .addConverterFactory(JacksonConverterFactory.create(mapper));
         ApiClient apiClient = new ApiClient(httpBuilder.build()).setAdapterBuilder(retrofitBuilder);
         this.chatApi = apiClient.createService(ChatApi.class);
+        this.requestApi = apiClient.createService(ReckoningApi.class);
         this.embeddingApi = apiClient.createService(ReckoningApi.class);
     }
 
     ChatApi chatApi() {
         return chatApi;
+    }
+
+    ReckoningApi requestApi() {
+        return requestApi;
     }
 
     ReckoningApi embeddingApi() {
@@ -60,7 +69,14 @@ final class ReckoningClient {
         try {
             retrofit2.Response<T> response = call.execute();
             if (!response.isSuccessful() || response.body() == null) {
-                throw new IllegalStateException("Reckoning request failed with HTTP status " + response.code());
+                String errorBody = "";
+                if (response.errorBody() != null) {
+                    try (okhttp3.ResponseBody body = response.errorBody()) {
+                        errorBody = body.string();
+                    }
+                }
+                throw new IllegalStateException("Reckoning request failed with HTTP status " + response.code()
+                        + (errorBody.isBlank() ? "" : ": " + errorBody));
             }
             return response.body();
         } catch (IOException e) {

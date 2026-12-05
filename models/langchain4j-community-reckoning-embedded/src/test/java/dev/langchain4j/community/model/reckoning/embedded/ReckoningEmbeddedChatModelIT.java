@@ -5,16 +5,21 @@ import dev.langchain4j.model.chat.common.AbstractChatModelIT;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
-@EnabledIfEnvironmentVariable(named = "RECKONING_IT", matches = "true")
+@EnabledIfSystemProperty(named = "reckoning.it", matches = "true")
 class ReckoningEmbeddedChatModelIT extends AbstractChatModelIT {
 
     private ReckoningEmbeddedChatModel model;
 
     @BeforeAll
     void loadCachedModel() {
-        model = ReckoningEmbeddedChatModel.fromPretrained("edwardcapriolo", "Qwen3-0.6B-JQ4");
+        model = ReckoningEmbeddedChatModel.fromPretrained(
+                "edwardcapriolo",
+                "Qwen3-0.6B-JQ4",
+                dev.langchain4j.model.chat.request.ChatRequestParameters.builder()
+                        .maxOutputTokens(5)
+                        .build());
     }
 
     @AfterAll
@@ -46,7 +51,7 @@ class ReckoningEmbeddedChatModelIT extends AbstractChatModelIT {
 
     @Override
     protected boolean supportsTools() {
-        return false;
+        return true;
     }
 
     @Override
@@ -66,7 +71,7 @@ class ReckoningEmbeddedChatModelIT extends AbstractChatModelIT {
 
     @Override
     protected boolean supportsToolsAndJsonResponseFormatWithSchema() {
-        return false;
+        return true;
     }
 
     @Override

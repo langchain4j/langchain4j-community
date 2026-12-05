@@ -6,9 +6,9 @@ import dev.langchain4j.model.embedding.listener.EmbeddingModelListener;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
-@EnabledIfEnvironmentVariable(named = "RECKONING_IT", matches = "true")
+@EnabledIfSystemProperty(named = "reckoning.it", matches = "true")
 class ReckoningEmbeddedEmbeddingModelIT extends AbstractEmbeddingModelIT {
 
     private ReckoningEmbeddedEmbeddingModel model;

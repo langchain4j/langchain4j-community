@@ -25,7 +25,7 @@ public final class ReckoningEmbeddingModel extends DimensionAwareEmbeddingModel 
     private final List<EmbeddingModelListener> listeners;
 
     private ReckoningEmbeddingModel(Builder builder) {
-        this.client = new ReckoningClient(builder.baseUrl, builder.apiKey, builder.timeout);
+        this.client = new ReckoningClient(builder.connection.build());
         this.modelName = builder.modelName;
         this.listeners = List.copyOf(builder.listeners);
     }
@@ -36,24 +36,9 @@ public final class ReckoningEmbeddingModel extends DimensionAwareEmbeddingModel 
 
     @Override
     public Response<List<Embedding>> embedAll(List<TextSegment> textSegments) {
-        List<String> inputs = textSegments.stream().map(TextSegment::text).toList();
-        CreateEmbeddingResponse response = ReckoningClient.execute(client.embeddingApi()
-                .createEmbedding(Map.of(
-                        "model", modelName,
-                        "input", inputs)));
-        List<Embedding> embeddings = response.getData().stream()
-                .map(item -> {
-                    float[] values = new float[item.getEmbedding().size()];
-                    for (int i = 0; i < values.length; i++) {
-                        values[i] = item.getEmbedding().get(i).floatValue();
-                    }
-                    return Embedding.from(values);
-                })
-                .toList();
-        if (!embeddings.isEmpty()) {
-            dimension = embeddings.get(0).dimension();
-        }
-        return Response.from(embeddings);
+        EmbeddingResponse response =
+                embed(EmbeddingRequest.builder().textSegments(textSegments).build());
+        return Response.from(response.embeddings());
     }
 
     @Override
@@ -64,13 +49,7 @@ public final class ReckoningEmbeddingModel extends DimensionAwareEmbeddingModel 
                         "model", modelName,
                         "input", texts)));
         List<Embedding> embeddings = response.getData().stream()
-                .map(item -> {
-                    float[] values = new float[item.getEmbedding().size()];
-                    for (int i = 0; i < values.length; i++) {
-                        values[i] = item.getEmbedding().get(i).floatValue();
-                    }
-                    return Embedding.from(values);
-                })
+                .map(item -> toEmbedding(item.getEmbedding()))
                 .toList();
         if (!embeddings.isEmpty()) {
             dimension = embeddings.get(0).dimension();
@@ -102,20 +81,26 @@ public final class ReckoningEmbeddingModel extends DimensionAwareEmbeddingModel 
         return modelName;
     }
 
+    private static Embedding toEmbedding(List<java.math.BigDecimal> values) {
+        float[] vector = new float[values.size()];
+        for (int i = 0; i < vector.length; i++) {
+            vector[i] = values.get(i).floatValue();
+        }
+        return Embedding.from(vector);
+    }
+
     public static final class Builder {
-        private String baseUrl = "http://localhost:8080";
-        private String apiKey;
+        private final ReckoningHttpConfig.Builder connection = ReckoningHttpConfig.builder();
         private String modelName;
-        private Duration timeout = Duration.ofMinutes(5);
         private List<EmbeddingModelListener> listeners = List.of();
 
         public Builder baseUrl(String baseUrl) {
-            this.baseUrl = baseUrl;
+            connection.baseUrl(baseUrl);
             return this;
         }
 
         public Builder apiKey(String apiKey) {
-            this.apiKey = apiKey;
+            connection.apiKey(apiKey);
             return this;
         }
 
@@ -125,7 +110,7 @@ public final class ReckoningEmbeddingModel extends DimensionAwareEmbeddingModel 
         }
 
         public Builder timeout(Duration timeout) {
-            this.timeout = timeout;
+            connection.timeout(timeout);
             return this;
         }
 

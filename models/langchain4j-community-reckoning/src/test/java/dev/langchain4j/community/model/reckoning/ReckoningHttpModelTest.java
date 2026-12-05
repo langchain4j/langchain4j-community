@@ -8,6 +8,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,5 +66,34 @@ class ReckoningHttpModelTest {
                 .build();
 
         assertThat(model.embed("hello").content().vector()).containsExactly(0.25f, 0.5f);
+    }
+
+    @Test
+    void chatModelMapsToolCalls() {
+        server.stubFor(post(urlEqualTo("/chat/completions"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {"id":"1","choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call-1","type":"function","function":{"name":"weather","arguments":"{\\"city\\":\\"Paris\\"}"}}]},"finish_reason":"tool_calls"}],"created":1,"model":"test"}
+                                """)));
+
+        ToolSpecification weather = ToolSpecification.builder()
+                .name("weather")
+                .parameters(JsonObjectSchema.builder().addStringProperty("city").build())
+                .build();
+        var response = ReckoningChatModel.builder()
+                .baseUrl(server.baseUrl())
+                .modelName("test")
+                .build()
+                .chat(ChatRequest.builder()
+                        .messages(UserMessage.from("Weather in Paris"))
+                        .toolSpecifications(weather)
+                        .build());
+
+        assertThat(response.aiMessage().toolExecutionRequests()).hasSize(1);
+        assertThat(response.aiMessage().toolExecutionRequests().get(0).id()).isEqualTo("call-1");
+        assertThat(response.aiMessage().toolExecutionRequests().get(0).name()).isEqualTo("weather");
+        assertThat(response.aiMessage().toolExecutionRequests().get(0).arguments())
+                .isEqualTo("{\"city\":\"Paris\"}");
     }
 }

@@ -14,7 +14,7 @@
     <description>Embedded Reckoning integration for LangChain4j</description>
 
     <properties>
-        <reckoning.version>0.0.17</reckoning.version>
+        <reckoning.version>0.0.18-SNAPSHOT</reckoning.version>
         <maven.compiler.release>25</maven.compiler.release>
     </properties>
 
@@ -56,6 +56,10 @@
                 <exclusion>
                     <groupId>com.hubspot.immutables</groupId>
                     <artifactId>immutables-exceptions</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>slf4j-simple</artifactId>
                 </exclusion>
             </exclusions>
         </dependency>
@@ -142,6 +146,9 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>--add-modules jdk.incubator.vector --add-opens java.base/java.nio=ALL-UNNAMED --enable-native-access=ALL-UNNAMED</argLine>
+                    <systemPropertyVariables>
+                        <reckoning.debug.tools>${reckoning.debug.tools}</reckoning.debug.tools>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
             <plugin>
@@ -149,6 +156,9 @@
                 <artifactId>maven-failsafe-plugin</artifactId>
                 <configuration>
                     <argLine>--add-modules jdk.incubator.vector --add-opens java.base/java.nio=ALL-UNNAMED --enable-native-access=ALL-UNNAMED</argLine>
+                    <systemPropertyVariables>
+                        <reckoning.debug.tools>${reckoning.debug.tools}</reckoning.debug.tools>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
         </plugins>
