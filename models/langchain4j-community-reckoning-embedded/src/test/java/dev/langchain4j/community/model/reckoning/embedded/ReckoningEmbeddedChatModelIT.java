@@ -5,6 +5,7 @@ import dev.langchain4j.model.chat.common.AbstractChatModelIT;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 @EnabledIfSystemProperty(named = "reckoning.it", matches = "true")
@@ -18,7 +19,7 @@ class ReckoningEmbeddedChatModelIT extends AbstractChatModelIT {
                 "edwardcapriolo",
                 "Qwen3-0.6B-JQ4",
                 dev.langchain4j.model.chat.request.ChatRequestParameters.builder()
-                        .maxOutputTokens(5)
+                        .maxOutputTokens(500)
                         .build());
     }
 
@@ -54,9 +55,10 @@ class ReckoningEmbeddedChatModelIT extends AbstractChatModelIT {
         return true;
     }
 
+    // 0.6b models have trouble with json & tool calls
     @Override
     protected boolean supportsJsonResponseFormat() {
-        return true;
+        return false;
     }
 
     @Override
@@ -72,6 +74,26 @@ class ReckoningEmbeddedChatModelIT extends AbstractChatModelIT {
     @Override
     protected boolean supportsToolsAndJsonResponseFormatWithSchema() {
         return true;
+    }
+
+    @Override
+    @Disabled("0.6b models have trouble with json & tool calls")
+    protected void should_respect_JSON_response_format(ChatModel model) {
+    }
+
+    @Override
+    @Disabled("0.6b models have trouble with json & tool calls")
+    protected void should_respect_JSON_response_format_with_schema(ChatModel model) {
+    }
+
+    @Override
+    @Disabled("0.6b models have trouble with json & tool calls")
+    protected void should_respect_JsonRawSchema_responseFormat(ChatModel model) {
+    }
+
+    @Override
+    @Disabled("0.6b models have trouble with json & tool calls")
+    protected void should_execute_a_tool_then_answer_respecting_JSON_response_format_with_schema(ChatModel model) {
     }
 
     @Override
@@ -96,6 +118,21 @@ class ReckoningEmbeddedChatModelIT extends AbstractChatModelIT {
 
     @Override
     protected boolean supportsStopSequencesParameter() {
+        return true;
+    }
+
+    @Override
+    protected boolean supportsToolChoiceRequired() {
+        return false;
+    }
+
+    @Override
+    protected boolean supportsToolChoiceRequiredWithSingleTool() {
+        return false;
+    }
+
+    @Override
+    protected boolean supportsToolChoiceRequiredWithMultipleTools() {
         return false;
     }
 

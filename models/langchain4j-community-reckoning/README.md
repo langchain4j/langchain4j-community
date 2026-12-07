@@ -2,7 +2,7 @@
 
 This module connects LangChain4j to a running Reckoning inference server over
 its HTTP API. It targets Java 17 and uses the published
-`io.teknek.reckoning:client:0.0.17` client models.
+`io.teknek.reckoning:client:0.0.18` client models.
 
 ```xml
 <dependency>

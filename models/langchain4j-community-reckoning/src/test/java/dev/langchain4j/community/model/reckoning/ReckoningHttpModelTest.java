@@ -9,9 +9,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
+import dev.langchain4j.model.output.FinishReason;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +53,47 @@ class ReckoningHttpModelTest {
         server.verify(postRequestedFor(urlEqualTo("/chat/completions")).withRequestBody(equalToJson("""
                         {"messages":[{"content":"say hello","role":"user"}],"model":"test"}
                         """, true, true)));
+    }
+
+    @Test
+    void chatModelDefaultsMissingFinishReasonToStop() {
+        server.stubFor(post(urlEqualTo("/chat/completions"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {"id":"1","choices":[{"message":{"role":"assistant","content":"hello"}}],"created":1,"model":"test"}
+                                """)));
+
+        var response = ReckoningChatModel.builder()
+                .baseUrl(server.baseUrl())
+                .modelName("test")
+                .build()
+                .chat(ChatRequest.builder().messages(UserMessage.from("say hello")).build());
+
+        assertThat(response.metadata().finishReason()).isEqualTo(FinishReason.STOP);
+    }
+
+    @Test
+    void chatModelAcceptsToolCallsWithMissingIdAndArgumentsInHistory() {
+        server.stubFor(post(urlEqualTo("/chat/completions"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {"id":"1","choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"created":1,"model":"test"}
+                                """)));
+
+        var response = ReckoningChatModel.builder()
+                .baseUrl(server.baseUrl())
+                .modelName("test")
+                .build()
+                .chat(ChatRequest.builder()
+                        .messages(List.of(
+                                UserMessage.from("use the no-argument tool"),
+                                AiMessage.from(ToolExecutionRequest.builder().name("noargs").build())))
+                        .build());
+
+        assertThat(response.aiMessage().text()).isEqualTo("hello");
+        server.verify(postRequestedFor(urlEqualTo("/chat/completions")));
     }
 
     @Test

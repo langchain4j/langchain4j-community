@@ -14,7 +14,7 @@
     <description>Embedded Reckoning integration for LangChain4j</description>
 
     <properties>
-        <reckoning.version>0.0.18-SNAPSHOT</reckoning.version>
+        <reckoning.version>0.0.18</reckoning.version>
         <maven.compiler.release>25</maven.compiler.release>
     </properties>
 
@@ -65,7 +65,7 @@
         </dependency>
         <dependency>
             <groupId>io.teknek.reckoning</groupId>
-            <artifactId>native</artifactId>
+            <artifactId>native-all</artifactId>
             <version>${reckoning.version}</version>
             <optional>true</optional>
             <exclusions>
@@ -145,9 +145,10 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>--add-modules jdk.incubator.vector --add-opens java.base/java.nio=ALL-UNNAMED --enable-native-access=ALL-UNNAMED</argLine>
+                    <argLine>--add-modules jdk.incubator.vector --add-opens java.base/java.nio=ALL-UNNAMED --enable-native-access=ALL-UNNAMED -Djava.io.tmpdir=${project.build.directory} -Dtinylog.level@io.teknek.reckoning=info -Dorg.slf4j.simpleLogger.defaultLogLevel=info</argLine>
                     <systemPropertyVariables>
                         <reckoning.debug.tools>${reckoning.debug.tools}</reckoning.debug.tools>
+                        <org.slf4j.simpleLogger.defaultLogLevel>info</org.slf4j.simpleLogger.defaultLogLevel>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
@@ -155,9 +156,10 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
                 <configuration>
-                    <argLine>--add-modules jdk.incubator.vector --add-opens java.base/java.nio=ALL-UNNAMED --enable-native-access=ALL-UNNAMED</argLine>
+                    <argLine>--add-modules jdk.incubator.vector --add-opens java.base/java.nio=ALL-UNNAMED --enable-native-access=ALL-UNNAMED -Djava.io.tmpdir=${project.build.directory} -Dtinylog.level@io.teknek.reckoning=info -Dorg.slf4j.simpleLogger.defaultLogLevel=info</argLine>
                     <systemPropertyVariables>
                         <reckoning.debug.tools>${reckoning.debug.tools}</reckoning.debug.tools>
+                        <org.slf4j.simpleLogger.defaultLogLevel>info</org.slf4j.simpleLogger.defaultLogLevel>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

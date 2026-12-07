@@ -5,9 +5,8 @@ uses Reckoning's embedded Java 25 runtime and is not required when the model
 server is deployed separately.
 
 The embedded ITs require the exact model caches and do not download weights.
-The `0.0.17` runtime uses `sentence-transformers/all-MiniLM-L6-v2-JQ4` for
-the embedding contract test; `embeddinggemma-2` requires a newer Reckoning
-runtime than `0.0.17`.
+The `0.0.18` runtime uses `sentence-transformers/all-MiniLM-L6-v2-JQ4` for
+the embedding contract test. The embedded ITs require matching model caches.
 
 Run the self-contained contract ITs with:
 
@@ -32,15 +31,14 @@ MAVEN_OPTS="-XX:TieredStopAtLevel=1" mvn \
   -DskipITs=false verify
 ```
 
-To build matching Reckoning `v0.0.17` native code without running tests, from
+To build matching Reckoning `v0.0.18` native code without running tests, from
 the community repository root run:
 
 ```bash
 sh scripts/reckoning-native-it.sh
 ```
 
-The script reuses `/tmp/reckoning-native-0.0.17` and copies libraries into
-`target/reckoning-native/v0.0.17/<platform>`. Set `RECKONING_SOURCE` if the
-Reckoning checkout is not the adjacent `../del2` directory. It also installs
-the matching native classifier JAR locally because Reckoning `0.0.17` loads
-native code from bundled JAR resources, not directly from `java.library.path`.
+The script reuses `target/reckoning-native-0.0.18` and installs the locally built
+`native-all:0.0.18` JAR. Set `RECKONING_SOURCE` if the Reckoning checkout is
+not the adjacent `../del2` directory. The runtime discovers native code from
+the bundled JAR resources, not directly from `java.library.path`.

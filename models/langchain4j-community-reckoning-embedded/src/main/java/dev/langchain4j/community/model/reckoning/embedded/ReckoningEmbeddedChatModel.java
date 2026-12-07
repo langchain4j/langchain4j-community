@@ -67,9 +67,7 @@ public final class ReckoningEmbeddedChatModel implements ChatModel {
             Map<String, Object> templateArgs) {
         ModelFetcher fetcher = new ModelFetcher(owner, name).withDownload(false);
         AbstractModel model =
-                AutoModelForCausaLm.newBuilder(fetcher)
-                        .withDownload(false)
-                        .buildLocalTransformerModel();
+                AutoModelForCausaLm.newBuilder(fetcher).withDownload(false).buildLocalTransformerModel();
         return new ReckoningEmbeddedChatModel(model, fetcher.name(), defaultRequestParameters, templateArgs);
     }
 
@@ -109,6 +107,14 @@ public final class ReckoningEmbeddedChatModel implements ChatModel {
         if (parameters.modelName() != null) {
             throw new UnsupportedFeatureException("modelName is not supported by embedded Reckoning");
         }
+        if (parameters.toolChoice() != null) {
+            throw new UnsupportedFeatureException(
+                    "ToolChoice." + parameters.toolChoice() + " is not supported by embedded Reckoning");
+        }
+        if (parameters.frequencyPenalty() != null || parameters.presencePenalty() != null) {
+            throw new UnsupportedFeatureException(
+                    "frequencyPenalty and presencePenalty are not supported by embedded Reckoning");
+        }
         List<ToolSpecification> toolSpecifications = parameters.toolSpecifications();
         GeneratorParameters generationParameters = new GeneratorParameters()
                 .withTemperature(
@@ -143,10 +149,12 @@ public final class ReckoningEmbeddedChatModel implements ChatModel {
             if (parameters.responseFormat().type() != ResponseFormatType.JSON) {
                 throw new UnsupportedFeatureException("Only JSON response format is supported by embedded Reckoning");
             }
-            String schema = parameters.responseFormat().jsonSchema() == null
-                    ? "{\"type\":\"object\"}"
-                    : Json.toJson(JsonSchemaElementUtils.toMap(
-                            parameters.responseFormat().jsonSchema().rootElement()));
+            if (parameters.responseFormat().jsonSchema() == null) {
+                throw new UnsupportedFeatureException(
+                        "JSON response format without a schema is not supported by embedded Reckoning");
+            }
+            String schema = Json.toJson(JsonSchemaElementUtils.toMap(
+                    parameters.responseFormat().jsonSchema().rootElement()));
             generationParameters.withGuidedJson(schema);
         }
         io.teknek.reckoning.safetensors.prompt.PromptContext promptContext = toolSpecifications.isEmpty()

@@ -1,12 +1,12 @@
 package dev.langchain4j.community.model.reckoning.embedded;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 @EnabledIfSystemProperty(named = "reckoning.it", matches = "true")
 class ReckoningEmbeddedClassifierIT {
@@ -30,6 +30,7 @@ class ReckoningEmbeddedClassifierIT {
 
         assertThat(result).containsKeys("benign", "jailbreak");
         assertThat(result.values()).allMatch(value -> value >= 0.0f && value <= 1.0f);
-        assertThat(result.values().stream().mapToDouble(Float::doubleValue).sum()).isBetween(0.99, 1.01);
+        assertThat(result.values().stream().mapToDouble(Float::doubleValue).sum())
+                .isBetween(0.99, 1.01);
     }
 }

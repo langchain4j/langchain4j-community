@@ -25,6 +25,7 @@ import io.teknek.reckoning.client.model.FunctionObject;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -88,10 +89,12 @@ public final class ReckoningChatModel implements ChatModel {
             if (parameters.responseFormat().type() != ResponseFormatType.JSON) {
                 throw new UnsupportedFeatureException("Only JSON response format is supported by Reckoning HTTP chat");
             }
-            Map<String, Object> schema = parameters.responseFormat().jsonSchema() == null
-                    ? Map.of("type", "object")
-                    : JsonSchemaElementUtils.toMap(
-                            parameters.responseFormat().jsonSchema().rootElement());
+            if (parameters.responseFormat().jsonSchema() == null) {
+                throw new UnsupportedFeatureException(
+                        "JSON response format without a schema is not supported by Reckoning HTTP chat");
+            }
+            Map<String, Object> schema = JsonSchemaElementUtils.toMap(
+                    parameters.responseFormat().jsonSchema().rootElement());
             completionRequest.guidedJson(schema);
         }
         Map<String, Object> payload = Json.fromJson(Json.toJson(completionRequest), Map.class);
@@ -116,8 +119,10 @@ public final class ReckoningChatModel implements ChatModel {
         String reasoning = choice.getMessage().getReasoningContent() != null
                 ? choice.getMessage().getReasoningContent()
                 : choice.getMessage().getReasoning();
-        FinishReason finishReason =
-                switch (choice.getFinishReason()) {
+        // Reckoning always returns finish_reason, but compatible OpenAI-style endpoints may omit it.
+        FinishReason finishReason = choice.getFinishReason() == null
+                ? FinishReason.STOP
+                : switch (choice.getFinishReason()) {
                     case STOP -> FinishReason.STOP;
                     case LENGTH -> FinishReason.LENGTH;
                     case TOOL_CALLS, FUNCTION_CALL -> FinishReason.TOOL_EXECUTION;
@@ -198,10 +203,16 @@ public final class ReckoningChatModel implements ChatModel {
                 payload.put(
                         "tool_calls",
                         ai.toolExecutionRequests().stream()
-                                .map(tool -> Map.of(
-                                        "id", tool.id(),
-                                        "type", "function",
-                                        "function", Map.of("name", tool.name(), "arguments", tool.arguments())))
+                                .map(tool -> {
+                                    Map<String, Object> function = new LinkedHashMap<>();
+                                    function.put("name", tool.name());
+                                    function.put("arguments", tool.arguments());
+                                    Map<String, Object> toolCall = new LinkedHashMap<>();
+                                    toolCall.put("id", tool.id());
+                                    toolCall.put("type", "function");
+                                    toolCall.put("function", function);
+                                    return toolCall;
+                                })
                                 .toList());
             }
         } else if (message instanceof dev.langchain4j.data.message.ToolExecutionResultMessage tool) {
