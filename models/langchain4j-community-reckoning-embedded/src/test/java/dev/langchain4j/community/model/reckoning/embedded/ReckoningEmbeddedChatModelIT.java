@@ -78,23 +78,19 @@ class ReckoningEmbeddedChatModelIT extends AbstractChatModelIT {
 
     @Override
     @Disabled("0.6b models have trouble with json & tool calls")
-    protected void should_respect_JSON_response_format(ChatModel model) {
-    }
+    protected void should_respect_JSON_response_format(ChatModel model) {}
 
     @Override
     @Disabled("0.6b models have trouble with json & tool calls")
-    protected void should_respect_JSON_response_format_with_schema(ChatModel model) {
-    }
+    protected void should_respect_JSON_response_format_with_schema(ChatModel model) {}
 
     @Override
     @Disabled("0.6b models have trouble with json & tool calls")
-    protected void should_respect_JsonRawSchema_responseFormat(ChatModel model) {
-    }
+    protected void should_respect_JsonRawSchema_responseFormat(ChatModel model) {}
 
     @Override
     @Disabled("0.6b models have trouble with json & tool calls")
-    protected void should_execute_a_tool_then_answer_respecting_JSON_response_format_with_schema(ChatModel model) {
-    }
+    protected void should_execute_a_tool_then_answer_respecting_JSON_response_format_with_schema(ChatModel model) {}
 
     @Override
     protected boolean supportsSingleImageInputAsBase64EncodedString() {

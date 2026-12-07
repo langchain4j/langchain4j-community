@@ -6,9 +6,9 @@ import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
-import dev.langchain4j.model.chat.request.ToolChoice;
 import dev.langchain4j.model.chat.request.ResponseFormat;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
+import dev.langchain4j.model.chat.request.ToolChoice;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import dev.langchain4j.model.chat.request.json.JsonRawSchema;
 import dev.langchain4j.model.chat.request.json.JsonSchema;
@@ -127,7 +127,10 @@ class ReckoningEmbeddedQwen4BToolsIT {
     void qwenExecutesToolWithJsonResponseFormatAndSchema() {
         ToolSpecification weather = ToolSpecification.builder()
                 .name("get_weather")
-                .parameters(JsonObjectSchema.builder().addStringProperty("city").required("city").build())
+                .parameters(JsonObjectSchema.builder()
+                        .addStringProperty("city")
+                        .required("city")
+                        .build())
                 .build();
         ResponseFormat format = ResponseFormat.builder()
                 .type(ResponseFormatType.JSON)

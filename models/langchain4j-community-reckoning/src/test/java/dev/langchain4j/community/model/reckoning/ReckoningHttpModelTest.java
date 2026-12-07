@@ -8,8 +8,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
-import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -68,7 +68,9 @@ class ReckoningHttpModelTest {
                 .baseUrl(server.baseUrl())
                 .modelName("test")
                 .build()
-                .chat(ChatRequest.builder().messages(UserMessage.from("say hello")).build());
+                .chat(ChatRequest.builder()
+                        .messages(UserMessage.from("say hello"))
+                        .build());
 
         assertThat(response.metadata().finishReason()).isEqualTo(FinishReason.STOP);
     }
@@ -89,7 +91,9 @@ class ReckoningHttpModelTest {
                 .chat(ChatRequest.builder()
                         .messages(List.of(
                                 UserMessage.from("use the no-argument tool"),
-                                AiMessage.from(ToolExecutionRequest.builder().name("noargs").build())))
+                                AiMessage.from(ToolExecutionRequest.builder()
+                                        .name("noargs")
+                                        .build())))
                         .build());
 
         assertThat(response.aiMessage().text()).isEqualTo("hello");
