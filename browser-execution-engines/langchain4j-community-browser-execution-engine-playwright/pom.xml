@@ -13,7 +13,6 @@
     <name>LangChain4j :: Community :: Browser Execution Engine :: Playwright</name>
 
     <properties>
-        <testcontainers-playwright.version>0.12.0</testcontainers-playwright.version>
         <playwright.version>1.63.0</playwright.version>
     </properties>
 
@@ -34,13 +33,6 @@
             <groupId>com.microsoft.playwright</groupId>
             <artifactId>playwright</artifactId>
             <version>${playwright.version}</version>
-        </dependency>
-
-        <dependency>
-            <groupId>io.orange-buffalo</groupId>
-            <artifactId>testcontainers-playwright</artifactId>
-            <version>${testcontainers-playwright.version}</version>
-            <scope>test</scope>
         </dependency>
 
     </dependencies>
