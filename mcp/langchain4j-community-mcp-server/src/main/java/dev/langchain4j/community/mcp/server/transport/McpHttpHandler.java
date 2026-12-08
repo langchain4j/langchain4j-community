@@ -49,6 +49,7 @@ public class McpHttpHandler {
 
     private final McpServer server;
     private final Set<String> allowedOrigins;
+    private final McpHttpAuthenticator authenticator;
 
     /**
      * Creates a handler that rejects every request carrying an {@code Origin} header, i.e. every request sent by
@@ -64,8 +65,18 @@ public class McpHttpHandler {
      *                       attacks, so requests from any other origin are answered with {@code 403 Forbidden}.
      */
     public McpHttpHandler(McpServer server, Collection<String> allowedOrigins) {
+        this(server, allowedOrigins, null);
+    }
+
+    /**
+     * @param allowedOrigins see {@link #McpHttpHandler(McpServer, Collection)}
+     * @param authenticator  decides whether a request is authenticated; requests that are not are answered with
+     *                       {@code 401 Unauthorized}. {@code null} accepts every request.
+     */
+    public McpHttpHandler(McpServer server, Collection<String> allowedOrigins, McpHttpAuthenticator authenticator) {
         this.server = ensureNotNull(server, "server");
         this.allowedOrigins = Set.copyOf(ensureNotNull(allowedOrigins, "allowedOrigins"));
+        this.authenticator = authenticator;
     }
 
     /**
@@ -80,6 +91,10 @@ public class McpHttpHandler {
         String origin = headers.apply("Origin");
         if (origin != null && !allowedOrigins.contains(origin)) {
             return Response.empty(403);
+        }
+        if (authenticator != null && !authenticator.authenticate(headers)) {
+            String challenge = authenticator.challenge();
+            return new Response(401, challenge == null ? Map.of() : Map.of("WWW-Authenticate", challenge), null);
         }
         if (!"POST".equalsIgnoreCase(httpMethod)) {
             return new Response(405, Map.of("Allow", "POST"), null);

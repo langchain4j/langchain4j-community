@@ -59,7 +59,9 @@ public class JdkHttpMcpServerTransport implements Closeable {
 
     private JdkHttpMcpServerTransport(Builder builder) {
         this.handler = new McpHttpHandler(
-                ensureNotNull(builder.server, "server"), getOrDefault(builder.allowedOrigins, List.of()));
+                ensureNotNull(builder.server, "server"),
+                getOrDefault(builder.allowedOrigins, List.of()),
+                builder.authenticator);
         this.path = ensureNotBlank(getOrDefault(builder.path, "/mcp"), "path");
         this.maxRequestBodySize = ensureGreaterThanZero(
                 getOrDefault(builder.maxRequestBodySize, DEFAULT_MAX_REQUEST_BODY_SIZE), "maxRequestBodySize");
@@ -193,6 +195,7 @@ public class JdkHttpMcpServerTransport implements Closeable {
         private Integer port;
         private String path;
         private Collection<String> allowedOrigins;
+        private McpHttpAuthenticator authenticator;
         private Integer maxThreads;
         private Boolean virtualThreads;
         private Integer maxRequestBodySize;
@@ -235,6 +238,15 @@ public class JdkHttpMcpServerTransport implements Closeable {
          */
         public Builder allowedOrigins(Collection<String> allowedOrigins) {
             this.allowedOrigins = allowedOrigins;
+            return this;
+        }
+
+        /**
+         * Decides whether a request is authenticated, e.g. {@link McpHttpAuthenticator#bearerToken(String)};
+         * requests that are not are answered with {@code 401 Unauthorized}. Default: none, every request is served.
+         */
+        public Builder authenticator(McpHttpAuthenticator authenticator) {
+            this.authenticator = authenticator;
             return this;
         }
 

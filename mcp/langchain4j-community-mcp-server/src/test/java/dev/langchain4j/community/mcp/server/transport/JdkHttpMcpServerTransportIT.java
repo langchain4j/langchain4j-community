@@ -16,6 +16,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -62,6 +64,32 @@ class JdkHttpMcpServerTransportIT {
 
             // sends a ping
             client.checkHealth();
+        }
+    }
+
+    @Test
+    void should_require_bearer_token_when_authenticator_is_set() throws Exception {
+        String token = UUID.randomUUID().toString();
+        try (JdkHttpMcpServerTransport secured = JdkHttpMcpServerTransport.builder()
+                        .server(new McpServer(List.of(new Calculator())))
+                        .port(0)
+                        .authenticator(McpHttpAuthenticator.bearerToken(token))
+                        .build();
+                McpClient client = DefaultMcpClient.builder()
+                        .transport(StreamableHttpMcpTransport.builder()
+                                .url(secured.endpoint().toString())
+                                .customHeaders(Map.of("Authorization", "Bearer " + token))
+                                .timeout(Duration.ofSeconds(10))
+                                .build())
+                        .autoHealthCheck(false)
+                        .build()) {
+
+            assertThat(client.listTools()).extracting(ToolSpecification::name).containsExactly("add");
+
+            HttpResponse<String> anonymous =
+                    post(secured.endpoint(), "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
+            assertThat(anonymous.statusCode()).isEqualTo(401);
+            assertThat(anonymous.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
         }
     }
 
