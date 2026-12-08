@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Server-agnostic handler for the
@@ -49,7 +50,7 @@ public class McpHttpHandler {
 
     private final McpServer server;
     private final Set<String> allowedOrigins;
-    private final McpHttpAuthenticator authenticator;
+    private final @Nullable McpHttpAuthenticator authenticator;
 
     /**
      * Creates a handler that rejects every request carrying an {@code Origin} header, i.e. every request sent by
@@ -71,9 +72,10 @@ public class McpHttpHandler {
     /**
      * @param allowedOrigins see {@link #McpHttpHandler(McpServer, Collection)}
      * @param authenticator  decides whether a request is authenticated; requests that are not are answered with
-     *                       {@code 401 Unauthorized}. {@code null} accepts every request.
+     *                       {@code 401 Unauthorized}. {@code null} turns authentication off.
      */
-    public McpHttpHandler(McpServer server, Collection<String> allowedOrigins, McpHttpAuthenticator authenticator) {
+    public McpHttpHandler(
+            McpServer server, Collection<String> allowedOrigins, @Nullable McpHttpAuthenticator authenticator) {
         this.server = ensureNotNull(server, "server");
         this.allowedOrigins = Set.copyOf(ensureNotNull(allowedOrigins, "allowedOrigins"));
         this.authenticator = authenticator;
@@ -88,6 +90,17 @@ public class McpHttpHandler {
      * @return the response to send back
      */
     public Response handle(String httpMethod, Function<String, String> headers, String body) {
+        Response rejection = checkAccess(headers);
+        return rejection != null ? rejection : handleAccepted(httpMethod, headers, body);
+    }
+
+    /**
+     * Runs the checks that need only the request headers ({@code Origin} and authentication), so that a transport
+     * can reject a request before it reads the body.
+     *
+     * @return the response rejecting the request, or {@code null} if the request may be served
+     */
+    @Nullable Response checkAccess(Function<String, String> headers) {
         String origin = headers.apply("Origin");
         if (origin != null && !allowedOrigins.contains(origin)) {
             return Response.empty(403);
@@ -96,6 +109,13 @@ public class McpHttpHandler {
             String challenge = authenticator.challenge();
             return new Response(401, challenge == null ? Map.of() : Map.of("WWW-Authenticate", challenge), null);
         }
+        return null;
+    }
+
+    /**
+     * Handles a request that already passed {@link #checkAccess(Function)}.
+     */
+    Response handleAccepted(String httpMethod, Function<String, String> headers, String body) {
         if (!"POST".equalsIgnoreCase(httpMethod)) {
             return new Response(405, Map.of("Allow", "POST"), null);
         }

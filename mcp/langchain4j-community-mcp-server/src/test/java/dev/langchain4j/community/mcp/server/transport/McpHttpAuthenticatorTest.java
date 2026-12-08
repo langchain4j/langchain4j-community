@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import dev.langchain4j.community.mcp.server.McpServer;
 import java.util.HashMap;
@@ -11,15 +12,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class McpHttpAuthenticatorTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final String TOOLS_LIST = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
+    private static final String TOOLS_CALL =
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"add\",\"arguments\":{\"a\":1,\"b\":2}}}";
 
     // generated per run, so no credential is hardcoded
     private final String token = UUID.randomUUID().toString();
@@ -54,25 +60,67 @@ class McpHttpAuthenticatorTest {
                 .isFalse();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Bearer ", "Bearer    ", "Basic abc", "abc", ""})
+    void should_not_call_validator_without_bearer_token(String authorization) {
+        AtomicInteger calls = new AtomicInteger();
+        McpHttpAuthenticator authenticator = McpHttpAuthenticator.bearerToken(token -> calls.incrementAndGet() > 0);
+
+        assertThat(authenticator.authenticate(headers(Map.of("Authorization", authorization))))
+                .isFalse();
+        assertThat(authenticator.authenticate(headers(Map.of()))).isFalse();
+        assertThat(calls).hasValue(0);
+    }
+
     @Test
     void should_challenge_with_bearer_scheme() {
         assertThat(bearer.challenge()).isEqualTo("Bearer");
     }
 
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", "\t"})
+    void should_reject_blank_expected_token(String expectedToken) {
+        assertThatThrownBy(() -> McpHttpAuthenticator.bearerToken(expectedToken))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("expectedToken");
+    }
+
     @Test
-    void should_reject_blank_expected_token() {
-        assertThatThrownBy(() -> McpHttpAuthenticator.bearerToken(" ")).isInstanceOf(IllegalArgumentException.class);
+    void should_reject_null_token_validator() {
+        assertThatThrownBy(() -> McpHttpAuthenticator.bearerToken((Predicate<String>) null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("tokenValidator");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" %s", "%s\n", "%s "})
+    void should_reject_expected_token_with_surrounding_whitespace(String expectedToken) {
+        assertThatThrownBy(() -> McpHttpAuthenticator.bearerToken(expectedToken.formatted(token)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("whitespace")
+                .hasMessageNotContaining(token);
     }
 
     @Test
     void should_answer_401_with_challenge_when_not_authenticated() {
-        McpHttpHandler handler = new McpHttpHandler(new McpServer(List.of(new Calculator())), Set.of(), bearer);
+        Calculator calculator = new Calculator();
+        McpHttpHandler handler = new McpHttpHandler(new McpServer(List.of(calculator)), Set.of(), bearer);
 
-        McpHttpHandler.Response response = post(handler, Map.of("Authorization", "Bearer wrong"));
+        McpHttpHandler.Response response =
+                handler.handle("POST", headers(Map.of("Content-Type", "application/json")), TOOLS_CALL);
 
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.headers()).containsEntry("WWW-Authenticate", "Bearer");
         assertThat(response.body()).isNull();
+        assertThat(calculator.calls).hasValue(0);
+
+        McpHttpHandler.Response authenticated = handler.handle(
+                "POST",
+                headers(Map.of("Content-Type", "application/json", "Authorization", "Bearer " + token)),
+                TOOLS_CALL);
+        assertThat(authenticated.statusCode()).isEqualTo(200);
+        assertThat(calculator.calls).hasValue(1);
     }
 
     @Test
@@ -104,12 +152,14 @@ class McpHttpAuthenticatorTest {
 
     @Test
     void should_check_origin_before_authentication() {
-        McpHttpHandler handler = new McpHttpHandler(new McpServer(List.of(new Calculator())), Set.of(), bearer);
+        AtomicInteger calls = new AtomicInteger();
+        McpHttpAuthenticator recording = headers -> calls.incrementAndGet() > 0;
+        McpHttpHandler handler = new McpHttpHandler(new McpServer(List.of(new Calculator())), Set.of(), recording);
 
-        McpHttpHandler.Response response =
-                post(handler, Map.of("Origin", "https://evil.example", "Authorization", "Bearer " + token));
+        McpHttpHandler.Response response = post(handler, Map.of("Origin", "https://evil.example"));
 
         assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(calls).hasValue(0);
     }
 
     private static McpHttpHandler.Response post(McpHttpHandler handler, Map<String, String> extra) {
@@ -128,8 +178,11 @@ class McpHttpAuthenticatorTest {
 
     static class Calculator {
 
+        final AtomicInteger calls = new AtomicInteger();
+
         @Tool
-        public long add(long a, long b) {
+        public long add(@P(name = "a") long a, @P(name = "b") long b) {
+            calls.incrementAndGet();
             return a + b;
         }
     }

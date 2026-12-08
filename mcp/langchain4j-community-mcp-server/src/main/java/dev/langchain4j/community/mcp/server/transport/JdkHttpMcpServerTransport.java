@@ -25,6 +25,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 /**
  * Serves an {@link McpServer} over the stateless Streamable HTTP transport (see {@link McpHttpHandler}) using the
@@ -41,8 +42,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * }</pre>
  *
  * The server binds to {@code 127.0.0.1} by default, as the specification recommends for local servers; set
- * {@link Builder#host(String)} to {@code 0.0.0.0} to accept remote connections. Applications that already run an
- * HTTP server (e.g. a servlet container) should mount {@link McpHttpHandler} on it instead.
+ * {@link Builder#host(String)} to {@code 0.0.0.0} to accept remote connections. Every client that can reach the
+ * server can then list and call its tools, unless an {@link Builder#authenticator(McpHttpAuthenticator)} is set.
+ * Applications that already run an HTTP server (e.g. a servlet container) should mount {@link McpHttpHandler} on it
+ * instead.
  */
 public class JdkHttpMcpServerTransport implements Closeable {
 
@@ -134,12 +137,17 @@ public class JdkHttpMcpServerTransport implements Closeable {
         if (!path.equals(exchange.getRequestURI().getPath())) {
             return McpHttpHandler.Response.empty(404);
         }
-        String body = readBody(exchange.getRequestBody());
-        if (body == null) {
-            return McpHttpHandler.Response.empty(413);
-        }
+        Function<String, String> headers = exchange.getRequestHeaders()::getFirst;
         try {
-            return handler.handle(exchange.getRequestMethod(), exchange.getRequestHeaders()::getFirst, body);
+            McpHttpHandler.Response rejection = handler.checkAccess(headers);
+            if (rejection != null) {
+                return rejection;
+            }
+            String body = readBody(exchange.getRequestBody());
+            if (body == null) {
+                return McpHttpHandler.Response.empty(413);
+            }
+            return handler.handleAccepted(exchange.getRequestMethod(), headers, body);
         } catch (RuntimeException e) {
             return McpHttpHandler.Response.empty(500);
         }
@@ -243,7 +251,8 @@ public class JdkHttpMcpServerTransport implements Closeable {
 
         /**
          * Decides whether a request is authenticated, e.g. {@link McpHttpAuthenticator#bearerToken(String)};
-         * requests that are not are answered with {@code 401 Unauthorized}. Default: none, every request is served.
+         * requests that are not are answered with {@code 401 Unauthorized}. Default: none, requests are not
+         * authenticated.
          */
         public Builder authenticator(McpHttpAuthenticator authenticator) {
             this.authenticator = authenticator;

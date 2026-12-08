@@ -94,6 +94,23 @@ class JdkHttpMcpServerTransportIT {
     }
 
     @Test
+    void should_reject_unauthenticated_request_before_reading_its_body() throws Exception {
+        String token = UUID.randomUUID().toString();
+        try (JdkHttpMcpServerTransport secured = JdkHttpMcpServerTransport.builder()
+                .server(new McpServer(List.of(new Calculator())))
+                .port(0)
+                .maxRequestBodySize(1024)
+                .authenticator(McpHttpAuthenticator.bearerToken(token))
+                .build()) {
+            String oversized = "x".repeat(2048);
+
+            assertThat(post(secured.endpoint(), oversized).statusCode()).isEqualTo(401);
+            assertThat(post(secured.endpoint(), oversized, "Bearer " + token).statusCode())
+                    .isEqualTo(413);
+        }
+    }
+
+    @Test
     void should_answer_404_outside_endpoint_path() throws Exception {
         HttpResponse<String> response = post(transport.endpoint().resolve("/other"), "{}");
 
@@ -139,12 +156,19 @@ class JdkHttpMcpServerTransportIT {
     }
 
     private HttpResponse<String> post(URI uri, String body) throws Exception {
+        return httpClient.send(request(uri, body).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(URI uri, String body, String authorization) throws Exception {
         return httpClient.send(
-                HttpRequest.newBuilder(uri)
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(body))
-                        .build(),
+                request(uri, body).header("Authorization", authorization).build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpRequest.Builder request(URI uri, String body) {
+        return HttpRequest.newBuilder(uri)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
     }
 
     static class Calculator {
