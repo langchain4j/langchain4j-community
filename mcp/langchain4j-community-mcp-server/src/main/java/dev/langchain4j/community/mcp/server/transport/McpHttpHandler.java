@@ -20,6 +20,9 @@ import java.util.function.Function;
  * transport, in its stateless form: every {@code POST} carries one JSON-RPC message and, if that message is a
  * request, receives a single {@code application/json} response. No session is created and no SSE stream is opened,
  * so {@code GET} and {@code DELETE} are answered with {@code 405 Method Not Allowed}, as the specification allows.
+ * A request whose {@code MCP-Protocol-Version} header names a version that is not in
+ * {@link McpServer#SUPPORTED_PROTOCOL_VERSIONS} is answered with {@code 400 Bad Request}, as the specification
+ * requires; a request without this header is accepted.
  *
  * <p>This class does not depend on any HTTP server. Mount it on whatever server the application already runs,
  * for example from a servlet or a Spring MVC controller:
@@ -86,6 +89,15 @@ public class McpHttpHandler {
         }
         if (!acceptsJson(headers.apply("Accept"))) {
             return Response.empty(406);
+        }
+        String protocolVersion = headers.apply("MCP-Protocol-Version");
+        if (protocolVersion != null && !McpServer.SUPPORTED_PROTOCOL_VERSIONS.contains(protocolVersion)) {
+            return error(
+                    400,
+                    null,
+                    INVALID_REQUEST,
+                    "Unsupported MCP-Protocol-Version, supported versions: "
+                            + String.join(", ", McpServer.SUPPORTED_PROTOCOL_VERSIONS));
         }
 
         JsonNode message;
