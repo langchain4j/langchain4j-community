@@ -41,7 +41,7 @@
     </modules>
 
     <properties>
-        <spring-boot4.version>4.1.2</spring-boot4.version>
+        <spring-boot4.version>4.2.0</spring-boot4.version>
     </properties>
 
     <dependencyManagement>
@@ -49,11 +49,11 @@
             <!--
             Override Spring Boot's Jackson/SLF4J versions to align with langchain4j-core.
             langchain4j-parent imports jackson-bom:${jackson.version} and manages
-            slf4j:${slf4j.version}, but the Spring Boot 4.1.x BOM manages these to lower
+            slf4j:${slf4j.version}, but the Spring Boot 4.2.x BOM manages these to lower
             versions, causing RequireUpperBoundDeps failures.
-            Likewise, langchain4j-parent manages logback-classic to ${logback.version}
-            (1.5.32), which is lower than what Spring Boot 4.1.x's starter-logging
-            requires (1.5.38); this direct entry must be kept in sync with the
+            Likewise, langchain4j-parent manages logback-classic to ${logback.version},
+            which can be lower than what Spring Boot 4.2.x's starter-logging
+            requires (1.6.6); this direct entry must be kept in sync with the
             spring-boot-dependencies version imported below.
             jackson-annotations is versioned separately by jackson-bom 2.20+ under
             `jackson.version.annotations` (2.23, without the trailing .0), so it cannot
@@ -87,7 +87,7 @@
             <dependency>
                 <groupId>ch.qos.logback</groupId>
                 <artifactId>logback-classic</artifactId>
-                <version>1.5.38</version>
+                <version>1.6.6</version>
             </dependency>
 
             <dependency>
