@@ -1,11 +1,13 @@
 package dev.langchain4j.community.web.search.searxng;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
 import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
 import static dev.langchain4j.internal.Utils.copyIfNotNull;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
 
 import dev.langchain4j.Experimental;
+import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.web.search.WebSearchEngine;
 import dev.langchain4j.web.search.WebSearchInformationResult;
 import dev.langchain4j.web.search.WebSearchOrganicResult;
@@ -94,15 +96,19 @@ public class SearXNGWebSearchEngine implements WebSearchEngine {
     /**
      * Non-blocking counterpart of {@link #search(WebSearchRequest)}. Cancelling the returned future
      * cancels the in-flight HTTP request on a best-effort basis.
+     * HTTP errors complete the future exceptionally with an {@link HttpException} as the failure cause.
+     * The synchronous method wraps that exception in a {@link RuntimeException}.
      */
     @Experimental
     @Override
     public CompletableFuture<WebSearchResults> searchAsync(WebSearchRequest webSearchRequest) {
-        CompletableFuture<SearXNGResponse> searchFuture = client.searchAsync(webSearchRequest);
-        CompletableFuture<WebSearchResults> result =
-                searchFuture.thenApply(response -> toWebSearchResults(response, maxResults(webSearchRequest)));
-        propagateCancellation(result, searchFuture);
-        return result;
+        return failOnThrow(() -> {
+            CompletableFuture<SearXNGResponse> searchFuture = client.searchAsync(webSearchRequest);
+            CompletableFuture<WebSearchResults> result =
+                    searchFuture.thenApply(response -> toWebSearchResults(response, maxResults(webSearchRequest)));
+            propagateCancellation(result, searchFuture);
+            return result;
+        });
     }
 
     private static WebSearchResults toWebSearchResults(SearXNGResponse results, int maxResults) {

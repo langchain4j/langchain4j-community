@@ -3,8 +3,11 @@ package dev.langchain4j.community.web.search.searxng;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.sun.net.httpserver.HttpServer;
+import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.web.search.WebSearchRequest;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -13,6 +16,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -23,7 +27,7 @@ class SearXNGWebSearchEngineAsyncTest {
 
     @Test
     @Timeout(15)
-    void async_search_matches_sync_search() throws Exception {
+    void searchAsync_should_return_the_same_results_as_the_blocking_search() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var requestUri = new AtomicReference<String>();
         byte[] response = """
@@ -66,10 +70,64 @@ class SearXNGWebSearchEngineAsyncTest {
         }
     }
 
+    @Test
+    void searchAsync_should_fail_the_future_for_an_invalid_request() {
+        var engine =
+                SearXNGWebSearchEngine.builder().baseUrl("http://127.0.0.1").build();
+
+        var future = engine.searchAsync(null);
+
+        assertThat(future)
+                .failsWithin(Duration.ofSeconds(5))
+                .withThrowableThat()
+                .havingCause()
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    @Timeout(15)
+    void searchAsync_should_fail_the_future_for_an_http_error() throws IOException {
+        assertThat(searchAsyncFailure(500, "server error"))
+                .isInstanceOfSatisfying(
+                        HttpException.class,
+                        exception -> assertThat(exception.statusCode()).isEqualTo(500));
+    }
+
+    @Test
+    @Timeout(15)
+    void searchAsync_should_fail_the_future_for_malformed_json() throws IOException {
+        assertThat(searchAsyncFailure(200, "{"))
+                .isInstanceOf(RuntimeException.class)
+                .hasCauseInstanceOf(JsonProcessingException.class);
+    }
+
+    private static Throwable searchAsyncFailure(int status, String body) throws IOException {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] response = body.getBytes(UTF_8);
+        server.createContext("/search", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(status, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
+        server.start();
+        try {
+            var engine = SearXNGWebSearchEngine.builder()
+                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                    .build();
+            var future = engine.searchAsync(WebSearchRequest.from("agent workflow"));
+
+            return assertThrows(ExecutionException.class, () -> future.get(5, SECONDS))
+                    .getCause();
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     @Timeout(15)
-    void cancelling_async_search_closes_the_in_flight_request(boolean loggingEnabled) throws Exception {
+    void searchAsync_cancellation_aborts_the_in_flight_http_call(boolean loggingEnabled) throws Exception {
         try (var server = new ServerSocket()) {
             server.bind(new InetSocketAddress("127.0.0.1", 0));
             var requestReceived = new CompletableFuture<Void>();
