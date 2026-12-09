@@ -17,6 +17,7 @@ import static java.util.stream.Collectors.toList;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.exception.UnsupportedFeatureException;
 import dev.langchain4j.http.client.HttpClientBuilder;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
@@ -36,6 +37,9 @@ import java.util.Map;
  * <p>Current implementation assumes the index uses the cosine distance metric.</p>
  *
  * <p>Supported Vearch version: 3.4.x and 3.5.x</p>
+ *
+ * <p>Filtering search results by metadata is not supported: passing a filter in
+ * {@link EmbeddingSearchRequest} throws {@link UnsupportedFeatureException}.</p>
  */
 public class VearchEmbeddingStore implements EmbeddingStore<TextSegment> {
 
@@ -117,8 +121,18 @@ public class VearchEmbeddingStore implements EmbeddingStore<TextSegment> {
         return ids;
     }
 
+    /**
+     * {@inheritDoc}
+     * Filtering by metadata is not supported: passing a filter in the request throws {@link UnsupportedFeatureException}.
+     */
     @Override
     public EmbeddingSearchResult<TextSegment> search(EmbeddingSearchRequest request) {
+        if (request.filter() != null) {
+            throw new UnsupportedFeatureException(
+                    "VearchEmbeddingStore does not support EmbeddingSearchRequest.filter(). "
+                            + "Use an embedding store that supports filtering by metadata.");
+        }
+
         double minSimilarity = fromRelevanceScore(request.minScore());
         List<String> fields =
                 new ArrayList<>(Arrays.asList(vearchConfig.getTextFieldName(), vearchConfig.getEmbeddingFieldName()));

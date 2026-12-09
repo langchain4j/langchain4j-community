@@ -6,6 +6,7 @@ import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
 
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.exception.UnsupportedFeatureException;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingSearchResult;
@@ -56,7 +57,8 @@ import org.slf4j.LoggerFactory;
  *   <li>Adding and removing embeddings dynamically</li>
  *   <li>Optional persistent storage to disk (in-memory by default)</li>
  *   <li>Configurable automatic index rebuilding based on addition threshold</li>
- *   <li>Does not support metadata filtering during search since jvector doesn't store metadata</li>
+ *   <li>Does not support metadata filtering during search since jvector doesn't store metadata:
+ *   passing a filter in {@link EmbeddingSearchRequest} throws {@link UnsupportedFeatureException}</li>
  * </ul>
  *
  * <p>Example usage (in-memory):
@@ -270,8 +272,18 @@ public class JVectorEmbeddingStore implements EmbeddingStore<TextSegment> {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * Filtering by metadata is not supported: passing a filter in the request throws {@link UnsupportedFeatureException}.
+     */
     @Override
     public EmbeddingSearchResult<TextSegment> search(EmbeddingSearchRequest request) {
+        if (request.filter() != null) {
+            throw new UnsupportedFeatureException(
+                    "JVectorEmbeddingStore does not support EmbeddingSearchRequest.filter(). "
+                            + "Use an embedding store that supports filtering by metadata.");
+        }
+
         if (ordinalToEntry.isEmpty()) {
             return new EmbeddingSearchResult<>(new ArrayList<>());
         }
