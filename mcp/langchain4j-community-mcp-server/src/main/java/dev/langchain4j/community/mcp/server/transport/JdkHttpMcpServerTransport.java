@@ -9,6 +9,7 @@ import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.community.mcp.server.McpServer;
+import dev.langchain4j.internal.VirtualThreadUtils;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
@@ -64,8 +65,10 @@ public class JdkHttpMcpServerTransport implements Closeable {
                 getOrDefault(builder.maxRequestBodySize, DEFAULT_MAX_REQUEST_BODY_SIZE), "maxRequestBodySize");
         int port = ensureBetween(getOrDefault(builder.port, 8080), 0, 65535, "port");
         String host = getOrDefault(builder.host, "127.0.0.1");
-        this.executor =
-                newExecutor(ensureGreaterThanZero(getOrDefault(builder.maxThreads, DEFAULT_MAX_THREADS), "maxThreads"));
+        int maxThreads = ensureGreaterThanZero(getOrDefault(builder.maxThreads, DEFAULT_MAX_THREADS), "maxThreads");
+        this.executor = getOrDefault(builder.virtualThreads, false)
+                ? VirtualThreadUtils.createVirtualThreadExecutor()
+                : newExecutor(maxThreads);
         try {
             this.httpServer = HttpServer.create(new InetSocketAddress(host, port), 0);
         } catch (IOException e) {
@@ -191,6 +194,7 @@ public class JdkHttpMcpServerTransport implements Closeable {
         private String path;
         private Collection<String> allowedOrigins;
         private Integer maxThreads;
+        private Boolean virtualThreads;
         private Integer maxRequestBodySize;
 
         /**
@@ -236,9 +240,20 @@ public class JdkHttpMcpServerTransport implements Closeable {
 
         /**
          * The maximum number of requests handled concurrently. Default: {@code 64}.
+         * Ignored when {@link #virtualThreads(boolean)} is enabled.
          */
         public Builder maxThreads(int maxThreads) {
             this.maxThreads = maxThreads;
+            return this;
+        }
+
+        /**
+         * Whether to handle each request on its own virtual thread instead of a bounded pool of platform threads,
+         * so that tools blocking on I/O do not limit how many requests are served concurrently.
+         * Requires Java 21 or later; {@link #build()} fails on earlier versions. Default: {@code false}.
+         */
+        public Builder virtualThreads(boolean virtualThreads) {
+            this.virtualThreads = virtualThreads;
             return this;
         }
 
