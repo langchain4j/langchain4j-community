@@ -59,6 +59,9 @@ class JdkHttpMcpServerTransportIT {
                             .build())
                     .resultText();
             assertThat(result).isEqualTo("5");
+
+            // sends a ping
+            client.checkHealth();
         }
     }
 
