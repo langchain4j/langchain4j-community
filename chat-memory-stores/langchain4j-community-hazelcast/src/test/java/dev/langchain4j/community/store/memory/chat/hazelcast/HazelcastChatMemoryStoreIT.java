@@ -16,6 +16,8 @@ import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,6 +74,47 @@ class HazelcastChatMemoryStoreIT {
     // -------------------------------------------------------------------------
     // Core CRUD behaviour
     // -------------------------------------------------------------------------
+
+    @Test
+    void should_read_synchronously_stored_messages_asynchronously() {
+        assertThat(memoryStore.getMessagesAsync(userId).join()).isEmpty();
+
+        List<ChatMessage> messages = List.of(new SystemMessage("System"), new UserMessage("Hello"));
+        memoryStore.updateMessages(userId, messages);
+
+        assertThat(memoryStore.getMessagesAsync(userId).join()).isEqualTo(messages);
+    }
+
+    @Test
+    void should_replace_and_delete_only_the_selected_history_asynchronously() {
+        memoryStore.updateMessages(userId, List.of(new UserMessage("first")));
+        memoryStore.updateMessages("other", List.of(new UserMessage("other history")));
+        List<ChatMessage> replacement = List.of(new UserMessage("second"), new AiMessage("reply"));
+
+        memoryStore.updateMessagesAsync(userId, replacement).join();
+        assertThat(memoryStore.getMessages(userId)).isEqualTo(replacement);
+
+        memoryStore.deleteMessagesAsync(userId).join();
+        memoryStore.deleteMessagesAsync(userId).join();
+        assertThat(memoryStore.getMessages(userId)).isEmpty();
+        assertThat(memoryStore.getMessagesAsync("other").join()).containsExactly(new UserMessage("other history"));
+    }
+
+    @Test
+    void should_return_a_cancellable_future_while_an_update_waits_for_a_map_lock() throws Exception {
+        memoryStore.chatMemory.lock(userId);
+        try {
+            // The caller must use a different thread because Hazelcast locks are reentrant.
+            var invocation = CompletableFuture.supplyAsync(
+                    () -> memoryStore.updateMessagesAsync(userId, List.of(new UserMessage("pending"))));
+            var pending = invocation.get(5, TimeUnit.SECONDS);
+
+            assertThat(pending).isNotDone();
+            assertThat(pending.cancel(false)).isTrue();
+        } finally {
+            memoryStore.chatMemory.unlock(userId);
+        }
+    }
 
     @Test
     void should_set_messages_into_hazelcast() {

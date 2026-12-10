@@ -1,17 +1,23 @@
 package dev.langchain4j.community.store.memory.chat.hazelcast;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
 import static dev.langchain4j.internal.Utils.isNullOrBlank;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotEmpty;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
 
 import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.map.IMap;
+import dev.langchain4j.Experimental;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ChatMessageDeserializer;
 import dev.langchain4j.data.message.ChatMessageSerializer;
 import dev.langchain4j.store.memory.chat.ChatMemoryStore;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
 
 /**
  * A {@link ChatMemoryStore} backed by a Hazelcast {@link IMap}.
@@ -23,6 +29,9 @@ import java.util.List;
  * Each chat memory id is stored as a {@link String} key in the {@link IMap};
  * the value is a JSON-serialised list of {@link ChatMessage}s produced by
  * {@link ChatMessageSerializer}.
+ * <p>
+ * The experimental asynchronous methods use native {@link IMap} operations.
+ * An update or deletion submitted to Hazelcast may still take effect after its future is cancelled.
  * <p>
  * Hazelcast can operate in two distinct topologies, and the way a
  * {@link HazelcastInstance} is obtained differs between them:
@@ -88,26 +97,52 @@ public class HazelcastChatMemoryStore implements ChatMemoryStore {
 
     @Override
     public List<ChatMessage> getMessages(Object memoryId) {
-        validateId(memoryId);
-        String json = chatMemory.get(key(memoryId));
+        return deserializeMessages(chatMemory.get(key(memoryId)));
+    }
+
+    @Experimental
+    @Override
+    public CompletableFuture<List<ChatMessage>> getMessagesAsync(Object memoryId) {
+        return failOnThrow(
+                () -> mapResult(chatMemory.getAsync(key(memoryId)), HazelcastChatMemoryStore::deserializeMessages));
+    }
+
+    private static List<ChatMessage> deserializeMessages(String json) {
         return json == null ? new ArrayList<>() : ChatMessageDeserializer.messagesFromJson(json);
     }
 
     @Override
     public void updateMessages(Object memoryId, List<ChatMessage> messages) {
-        validateId(memoryId);
-        String json = ChatMessageSerializer.messagesToJson(ensureNotEmpty(messages, "messages"));
-        chatMemory.set(key(memoryId), json);
+        chatMemory.set(key(memoryId), serializeMessages(messages));
+    }
+
+    @Experimental
+    @Override
+    public CompletableFuture<Void> updateMessagesAsync(Object memoryId, List<ChatMessage> messages) {
+        return failOnThrow(() ->
+                chatMemory.setAsync(key(memoryId), serializeMessages(messages)).toCompletableFuture());
+    }
+
+    private static String serializeMessages(List<ChatMessage> messages) {
+        return ChatMessageSerializer.messagesToJson(ensureNotEmpty(messages, "messages"));
     }
 
     @Override
     public void deleteMessages(Object memoryId) {
-        validateId(memoryId);
         chatMemory.delete(key(memoryId));
     }
 
-    private void validateId(Object memoryId) {
-        ensureNotNull(memoryId, "memoryId");
+    @Experimental
+    @Override
+    public CompletableFuture<Void> deleteMessagesAsync(Object memoryId) {
+        return failOnThrow(() -> mapResult(chatMemory.deleteAsync(key(memoryId)), ignored -> null));
+    }
+
+    private static <T, R> CompletableFuture<R> mapResult(CompletionStage<T> operation, Function<T, R> mapper) {
+        CompletableFuture<T> source = operation.toCompletableFuture();
+        CompletableFuture<R> result = source.thenApply(mapper);
+        propagateCancellation(result, source);
+        return result;
     }
 
     /**
@@ -116,7 +151,7 @@ public class HazelcastChatMemoryStore implements ChatMemoryStore {
      * stable for the id type in use.
      */
     private static String key(Object memoryId) {
-        return String.valueOf(memoryId);
+        return String.valueOf(ensureNotNull(memoryId, "memoryId"));
     }
 
     // -------------------------------------------------------------------------
