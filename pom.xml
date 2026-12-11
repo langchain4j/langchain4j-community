@@ -5,7 +5,7 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-parent</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
         <relativePath/>
     </parent>
 
@@ -13,8 +13,8 @@
     <packaging>pom</packaging>
 
     <name>LangChain4j :: Community</name>
-    <description>Parent POM for langchain4j-community submodules</description>
-    <url>https://github.com/langchain4j/langchain4j-community</url>
+    <description>${project.name}</description>
+    <url>https://github.com/langchain4j/langchain4j-community/tree/main</url>
 
     <licenses>
         <license>
@@ -129,17 +129,17 @@
     <scm>
         <connection>scm:git:git://github.com/langchain4j/langchain4j-community.git</connection>
         <developerConnection>scm:git:git@github.com:langchain4j/langchain4j-community.git</developerConnection>
-        <url>https://github.com/langchain4j/langchain4j-community</url>
+        <url>https://github.com/langchain4j/langchain4j-community/tree/main</url>
     </scm>
 
     <properties>
         <gib.disable>true</gib.disable>
-        <langchain4j.core.version>1.25.0-SNAPSHOT</langchain4j.core.version>
-        <langchain4j.version>1.25.0-SNAPSHOT</langchain4j.version>
-        <langchain4j.http-client-jdk.version>1.25.0-SNAPSHOT</langchain4j.http-client-jdk.version>
-        <langchain4j.reactive-streaming.version>1.25.0-beta35-SNAPSHOT</langchain4j.reactive-streaming.version>
-        <langchain4j.open-ai.version>1.25.0-SNAPSHOT</langchain4j.open-ai.version>
-        <langchain4j.azure-open-ai.version>1.25.0-SNAPSHOT</langchain4j.azure-open-ai.version>
+        <langchain4j.core.version>1.26.0-SNAPSHOT</langchain4j.core.version>
+        <langchain4j.version>1.26.0-SNAPSHOT</langchain4j.version>
+        <langchain4j.http-client-jdk.version>1.26.0-SNAPSHOT</langchain4j.http-client-jdk.version>
+        <langchain4j.reactive-streaming.version>1.26.0-beta36-SNAPSHOT</langchain4j.reactive-streaming.version>
+        <langchain4j.open-ai.version>1.26.0-SNAPSHOT</langchain4j.open-ai.version>
+        <langchain4j.azure-open-ai.version>1.26.0-SNAPSHOT</langchain4j.azure-open-ai.version>
         <project.build.outputTimestamp>2026-04-30T10:00:00Z</project.build.outputTimestamp>
     </properties>
 

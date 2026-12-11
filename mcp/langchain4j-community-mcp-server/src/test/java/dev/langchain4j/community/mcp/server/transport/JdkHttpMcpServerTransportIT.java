@@ -16,6 +16,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -66,6 +68,49 @@ class JdkHttpMcpServerTransportIT {
     }
 
     @Test
+    void should_require_bearer_token_when_authenticator_is_set() throws Exception {
+        String token = UUID.randomUUID().toString();
+        try (JdkHttpMcpServerTransport secured = JdkHttpMcpServerTransport.builder()
+                        .server(new McpServer(List.of(new Calculator())))
+                        .port(0)
+                        .authenticator(McpHttpAuthenticator.bearerToken(token))
+                        .build();
+                McpClient client = DefaultMcpClient.builder()
+                        .transport(StreamableHttpMcpTransport.builder()
+                                .url(secured.endpoint().toString())
+                                .customHeaders(Map.of("Authorization", "Bearer " + token))
+                                .timeout(Duration.ofSeconds(10))
+                                .build())
+                        .autoHealthCheck(false)
+                        .build()) {
+
+            assertThat(client.listTools()).extracting(ToolSpecification::name).containsExactly("add");
+
+            HttpResponse<String> anonymous =
+                    post(secured.endpoint(), "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
+            assertThat(anonymous.statusCode()).isEqualTo(401);
+            assertThat(anonymous.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
+        }
+    }
+
+    @Test
+    void should_reject_unauthenticated_request_before_reading_its_body() throws Exception {
+        String token = UUID.randomUUID().toString();
+        try (JdkHttpMcpServerTransport secured = JdkHttpMcpServerTransport.builder()
+                .server(new McpServer(List.of(new Calculator())))
+                .port(0)
+                .maxRequestBodySize(1024)
+                .authenticator(McpHttpAuthenticator.bearerToken(token))
+                .build()) {
+            String oversized = "x".repeat(2048);
+
+            assertThat(post(secured.endpoint(), oversized).statusCode()).isEqualTo(401);
+            assertThat(post(secured.endpoint(), oversized, "Bearer " + token).statusCode())
+                    .isEqualTo(413);
+        }
+    }
+
+    @Test
     void should_answer_404_outside_endpoint_path() throws Exception {
         HttpResponse<String> response = post(transport.endpoint().resolve("/other"), "{}");
 
@@ -111,12 +156,19 @@ class JdkHttpMcpServerTransportIT {
     }
 
     private HttpResponse<String> post(URI uri, String body) throws Exception {
+        return httpClient.send(request(uri, body).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(URI uri, String body, String authorization) throws Exception {
         return httpClient.send(
-                HttpRequest.newBuilder(uri)
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(body))
-                        .build(),
+                request(uri, body).header("Authorization", authorization).build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpRequest.Builder request(URI uri, String body) {
+        return HttpRequest.newBuilder(uri)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
     }
 
     static class Calculator {

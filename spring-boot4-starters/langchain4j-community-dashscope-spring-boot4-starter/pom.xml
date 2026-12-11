@@ -4,12 +4,13 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-community-spring-boot4-starters</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
     <artifactId>langchain4j-community-dashscope-spring-boot4-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot 4 starter :: DashScope</name>
+    <description>Spring Boot 4 starter for the LangChain4j Community DashScope integration: configures DashScope (Qwen) models from application properties</description>
 
     <licenses>
         <license>

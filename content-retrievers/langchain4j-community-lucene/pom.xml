@@ -4,13 +4,14 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-community</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
     <artifactId>langchain4j-community-lucene</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Content Retriever :: Lucene</name>
+    <description>Apache Lucene full-text content retriever and embedding store for LangChain4j</description>
 
     <properties>
         <lucene.version>9.12.3</lucene.version>

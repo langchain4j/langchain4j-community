@@ -1,49 +1,35 @@
 # LangChain4j Community
 
 [![Build Status](https://img.shields.io/github/actions/workflow/status/langchain4j/langchain4j-community/main.yaml?branch=main&style=for-the-badge&label=CI%20BUILD&logo=github)](https://github.com/langchain4j/langchain4j-community/actions/workflows/main.yaml)
-[![Nightly Build](https://img.shields.io/github/actions/workflow/status/langchain4j/langchain4j-community/nightly_jdk17.yaml?branch=main&style=for-the-badge&label=NIGHTLY%20BUILD&logo=github)](https://github.com/langchain4j/langchain4j-community/actions/workflows/nightly_jdk17.yaml)
 [![Discord](https://img.shields.io/discord/1156626270772269217?logo=discord&style=for-the-badge)](https://discord.gg/JzTFvyjG6R)
 [![Maven Version](https://img.shields.io/maven-central/v/dev.langchain4j/langchain4j-community-bom?logo=apachemaven&style=for-the-badge)](https://central.sonatype.com/artifact/dev.langchain4j/langchain4j-community-bom)
 [![License](https://img.shields.io/github/license/langchain4j/langchain4j-community?style=for-the-badge)](https://github.com/langchain4j/langchain4j-community/blob/main/LICENSE)
 
-Community-driven integrations for [LangChain4j](https://github.com/langchain4j/langchain4j): model providers, embedding stores, chat memory stores, tools, web search engines, document ingestion, execution engines, MCP, and more — all built on the same unified LangChain4j APIs.
+Community-maintained integrations for [LangChain4j](https://github.com/langchain4j/langchain4j), the Java library for
+building applications and agents with large language models (LLMs).
 
-## Introduction
+This repository contains model providers, embedding stores, chat memory stores, content retrievers, web search engines,
+document loaders, parsers and transformers, code and browser execution engines, tools, an MCP server, and Spring Boot
+starters. Each module implements the standard LangChain4j interfaces (`ChatModel`, `EmbeddingModel`, `EmbeddingStore`,
+`ChatMemoryStore`, `ContentRetriever`, `WebSearchEngine`, ...). You use a community integration the same way as one
+from the main repository, and you can replace one with another without changing the rest of your code.
 
-Welcome!
+The [Integrations](https://docs.langchain4j.dev/category/integrations) section of the documentation lists the
+community integrations together with the ones from the main repository.
 
-LangChain4j Community is the companion repository of [LangChain4j](https://github.com/langchain4j/langchain4j),
-hosting integrations that are built and maintained by the community.
+## Which version to use
 
-Here's how it relates to the main repository:
+Community versions follow LangChain4j versions. For example, community `1.24.0-beta34` is built against
+LangChain4j `1.24.0`. Use the newest community release whose first two numbers match your LangChain4j version:
+with LangChain4j `1.24.1`, for example, use the newest community `1.24.x` release.
+The Maven Central badge at the top of this page shows the newest community release, and
+[Maven Central](https://central.sonatype.com/artifact/dev.langchain4j/langchain4j-community-bom) lists all of them.
 
-1. **Same unified APIs:**
-   Every module here implements the standard LangChain4j interfaces (`ChatModel`, `EmbeddingModel`, `EmbeddingStore`,
-   `ChatMemoryStore`, `ContentRetriever`, `WebSearchEngine`, ...), so community integrations are used exactly like
-   core ones and can be swapped in and out without changing your application code.
-2. **Faster iteration:**
-   New integrations land here first, at a release cadence independent of the core repository.
-3. **Broad catalog:**
-   50+ integration modules spanning model providers, embedding stores, chat memory stores, content retrievers,
-   web search engines, document loaders/parsers/transformers, code & browser execution engines, agent tools,
-   MCP, and more.
+All community modules need Java 17 or newer. The ArcadeDB module needs Java 21 or newer.
 
-Browse the available integrations under [Integrations](https://docs.langchain4j.dev/category/integrations)
-in the documentation, or explore the module directories in this repository.
-
-### Versioning & compatibility
-
-Community artifacts are versioned as `<langchain4j-version>-beta<N>`.
-For example, community version `1.21.0-beta31` is built against LangChain4j `1.21.0`.
-Choose the community version whose prefix matches the LangChain4j version used in your project.
-
-| LangChain4j Community | LangChain4j | Java |
-|-----------------------|-------------|------|
-| `1.21.0-beta31` (latest) | `1.21.0` | 17+ |
-
-Community modules are released with a `-beta<N>` suffix: APIs are generally stable, but occasional
-breaking changes may happen between releases. Pin your dependency versions and review the
-[release notes](https://github.com/langchain4j/langchain4j-community/releases) when upgrading.
+Community versions end with `-beta` and a number: APIs are generally stable, but breaking changes can happen
+between releases. Pin your dependency versions and read the
+[release notes](https://github.com/langchain4j/langchain4j-community/releases) when you upgrade.
 
 ## Documentation
 
@@ -61,7 +47,25 @@ breaking changes may happen between releases. Pin your dependency versions and r
 
 ## Getting Started
 
-Pick an integration from the [documentation](https://docs.langchain4j.dev/category/integrations) and add its Maven dependency.
+Pick an integration from the [documentation](https://docs.langchain4j.dev/category/integrations).
+Import `langchain4j-community-bom`, so that all community modules you use have the same version:
+
+```xml
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-community-bom</artifactId>
+            <version>${langchain4j-community.version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+```
+
+Set the `langchain4j-community.version` property in your `pom.xml` to the version described in
+[Which version to use](#which-version-to-use). Then add the modules you need, without a version.
 Below is a quick start with [DashScope (Qwen)](https://docs.langchain4j.dev/integrations/language-models/dashscope)
 as an example — every other module works the same way.
 
@@ -71,22 +75,7 @@ as an example — every other module works the same way.
 <dependency>
     <groupId>dev.langchain4j</groupId>
     <artifactId>langchain4j-community-dashscope</artifactId>
-    <version>1.21.0-beta31</version>
 </dependency>
-```
-
-You can also use the BOM to keep all community module versions consistent:
-
-```xml
-<dependencyManagement>
-    <dependency>
-        <groupId>dev.langchain4j</groupId>
-        <artifactId>langchain4j-community-bom</artifactId>
-        <version>1.21.0-beta31</version>
-        <type>pom</type>
-        <scope>import</scope>
-    </dependency>
-</dependencyManagement>
 ```
 
 ```java
@@ -111,7 +100,6 @@ and [spring-boot4-starters](spring-boot4-starters) for Spring Boot 4.x):
 <dependency>
     <groupId>dev.langchain4j</groupId>
     <artifactId>langchain4j-community-dashscope-spring-boot-starter</artifactId>
-    <version>1.21.0-beta31</version>
 </dependency>
 ```
 

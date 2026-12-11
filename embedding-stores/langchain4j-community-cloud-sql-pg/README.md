@@ -32,7 +32,7 @@ steps:
 <dependency>
     <groupId>dev.langchain4j</groupId>
     <artificatId>langchain4j-community-cloud-sql-pg</artificatId>
-    <version>1.25.0-beta35-SNAPSHOT</version>
+    <version>1.26.0-beta36-SNAPSHOT</version>
 </dependency>
 ```
 
