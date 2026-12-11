@@ -19,6 +19,9 @@ import java.util.concurrent.CompletableFuture;
 
 class TinyFishClient {
 
+    // lets TinyFish attribute requests to this integration; carries no user data
+    private static final String CLIENT_NAME = "langchain4j-community";
+
     private final HttpClient searchHttpClient;
     private final HttpClient fetchHttpClient;
     private final String searchUrl;
@@ -85,6 +88,7 @@ class TinyFishClient {
                 .url(searchUrl)
                 .addHeader("Accept", "application/json")
                 .addHeader("X-API-Key", apiKey)
+                .addHeader("X-TF-Client-Name", CLIENT_NAME)
                 .addQueryParams(queryParams)
                 .build();
     }
@@ -96,6 +100,7 @@ class TinyFishClient {
                 .addHeader("Content-Type", "application/json")
                 .addHeader("Accept", "application/json")
                 .addHeader("X-API-Key", apiKey)
+                .addHeader("X-TF-Client-Name", CLIENT_NAME)
                 .body(toJson(fetchRequest))
                 .build();
     }

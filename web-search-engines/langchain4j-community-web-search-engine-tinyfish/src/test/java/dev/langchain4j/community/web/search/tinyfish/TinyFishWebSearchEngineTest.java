@@ -66,9 +66,11 @@ class TinyFishWebSearchEngineTest {
     private volatile String searchBody = SEARCH_RESPONSE;
     private final AtomicReference<String> searchMethod = new AtomicReference<>();
     private final AtomicReference<String> searchApiKey = new AtomicReference<>();
+    private final AtomicReference<String> searchClientName = new AtomicReference<>();
     private final AtomicReference<Map<String, String>> searchParams = new AtomicReference<>();
     private final AtomicReference<String> fetchBody = new AtomicReference<>();
     private final AtomicReference<String> fetchApiKey = new AtomicReference<>();
+    private final AtomicReference<String> fetchClientName = new AtomicReference<>();
     private final AtomicInteger fetchCalls = new AtomicInteger();
 
     @BeforeEach
@@ -77,12 +79,14 @@ class TinyFishWebSearchEngineTest {
         server.createContext("/search", exchange -> {
             searchMethod.set(exchange.getRequestMethod());
             searchApiKey.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
+            searchClientName.set(exchange.getRequestHeaders().getFirst("X-TF-Client-Name"));
             searchParams.set(parseQuery(exchange.getRequestURI().getRawQuery()));
             respond(exchange, searchStatus, searchBody);
         });
         server.createContext("/fetch", exchange -> {
             fetchCalls.incrementAndGet();
             fetchApiKey.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
+            fetchClientName.set(exchange.getRequestHeaders().getFirst("X-TF-Client-Name"));
             fetchBody.set(new String(exchange.getRequestBody().readAllBytes(), UTF_8));
             respond(exchange, 200, FETCH_RESPONSE);
         });
@@ -129,6 +133,7 @@ class TinyFishWebSearchEngineTest {
 
         assertThat(searchMethod.get()).isEqualTo("GET");
         assertThat(searchApiKey.get()).isEqualTo("test-key");
+        assertThat(searchClientName.get()).isEqualTo("langchain4j-community");
         assertThat(searchParams.get()).containsExactly(Map.entry("query", "What is LangChain4j?"));
         assertThat(fetchCalls.get()).isZero();
     }
@@ -320,6 +325,7 @@ class TinyFishWebSearchEngineTest {
 
         assertThat(fetchCalls.get()).isEqualTo(1);
         assertThat(fetchApiKey.get()).isEqualTo("test-key");
+        assertThat(fetchClientName.get()).isEqualTo("langchain4j-community");
         assertThat(fetchBody.get())
                 .isEqualTo("{\"urls\":[\"https://docs.langchain4j.dev/intro/\","
                         + "\"https://www.infoq.com/news/langchain4j\",\"https://arxiv.org/abs/2601.00001\"],"
