@@ -100,7 +100,8 @@ public class McpHttpHandler {
      *
      * @return the response rejecting the request, or {@code null} if the request may be served
      */
-    @Nullable Response checkAccess(Function<String, String> headers) {
+    @Nullable
+    Response checkAccess(Function<String, String> headers) {
         String origin = headers.apply("Origin");
         if (origin != null && !allowedOrigins.contains(origin)) {
             return Response.empty(403);
