@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-lancedb</artifactId>
     <name>LangChain4j :: Community :: Integration :: LanceDB</name>
+    <description>LanceDB embedding store for LangChain4j</description>
 
     <properties>
         <lancedb.version>0.31.0-beta.3</lancedb.version>

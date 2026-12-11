@@ -9,6 +9,7 @@
 
     <artifactId>langchain4j-community-cockroachdb-spring-boot-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot starter :: CockroachDB</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community CockroachDB integration: configures a CockroachDB embedding store from application properties</description>
 
     <licenses>
         <license>

@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-clickhouse-spring-boot4-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot 4 starter :: ClickHouse</name>
+    <description>Spring Boot 4 starter for the LangChain4j Community ClickHouse integration: configures a ClickHouse embedding store from application properties</description>
 
     <licenses>
         <license>

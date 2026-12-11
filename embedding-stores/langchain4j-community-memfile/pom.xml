@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-memfile</artifactId>
     <name>LangChain4j :: Community :: Integration :: MemFile</name>
+    <description>Embedding store for LangChain4j that keeps embeddings in memory and the embedded content in local files</description>
 
     <dependencies>
         <dependency>

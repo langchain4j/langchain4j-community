@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-chatglm</artifactId>
     <name>LangChain4j :: Community :: Integration :: ChatGLM</name>
+    <description>ChatGLM chat model for LangChain4j (deprecated: use langchain4j-community-zhipu-ai)</description>
 
     <dependencies>
 

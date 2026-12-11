@@ -13,6 +13,7 @@
     <packaging>jar</packaging>
 
     <name>LangChain4j :: Community :: Integration :: Firecrawl</name>
+    <description>Firecrawl web search engine for LangChain4j</description>
 
     <licenses>
         <license>

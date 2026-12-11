@@ -10,6 +10,7 @@
     <artifactId>langchain4j-community-oceanbase-spring-boot-starter</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Spring Boot starter :: OceanBase</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community OceanBase integration: configures an OceanBase embedding store from application properties</description>
 
     <properties>
         <oceanbase-client.version>2.4.19</oceanbase-client.version>

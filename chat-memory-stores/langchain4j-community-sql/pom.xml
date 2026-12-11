@@ -11,6 +11,7 @@
 
     <artifactId>langchain4j-community-sql</artifactId>
     <name>LangChain4j :: Community :: Integration :: SQL</name>
+    <description>SQL chat memory store for LangChain4j, for any database reachable through a JDBC DataSource</description>
 
     <dependencies>
         <dependency>

@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-redis-spring-boot4-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot 4 starter :: Redis</name>
+    <description>Spring Boot 4 starter for the LangChain4j Community Redis integration: configures a Redis embedding store from application properties</description>
 
     <licenses>
         <license>

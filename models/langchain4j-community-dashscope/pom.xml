@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-dashscope</artifactId>
     <name>LangChain4j :: Community :: Integration :: DashScope</name>
+    <description>Alibaba Cloud DashScope (Qwen) chat, embedding, image and scoring models for LangChain4j</description>
 
     <licenses>
         <license>

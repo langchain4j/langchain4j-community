@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-twelvelabs</artifactId>
     <name>Langchain4j :: Community :: Integration :: TwelveLabs</name>
+    <description>TwelveLabs (Marengo) text embedding model for LangChain4j</description>
 
     <dependencies>
 

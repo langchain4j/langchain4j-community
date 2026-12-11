@@ -12,6 +12,7 @@
     <artifactId>langchain4j-community-document-parser-llamaparse</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Document parser :: LlamaParse</name>
+    <description>LlamaParse client for LangChain4j: turns files into text or Markdown with the LlamaParse API</description>
 
     <dependencies>
 

@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-neo4j</artifactId>
     <name>LangChain4j :: Community :: Integration :: Neo4j</name>
+    <description>Neo4j embedding store and chat memory store for LangChain4j</description>
 
     <properties>
         <neo4j.version>6.3.0</neo4j.version>

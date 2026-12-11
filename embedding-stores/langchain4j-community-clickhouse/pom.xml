@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-clickhouse</artifactId>
     <name>LangChain4j :: Community :: Integration :: ClickHouse</name>
+    <description>ClickHouse embedding store for LangChain4j</description>
 
     <properties>
         <clickhouse.version>0.10.0</clickhouse.version>

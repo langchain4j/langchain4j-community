@@ -12,7 +12,7 @@
     <packaging>pom</packaging>
 
     <name>LangChain4j :: Community :: Spring Boot starters</name>
-    <description>Parent POM for langchain4j-community spring-boot-starters submodules</description>
+    <url>https://github.com/langchain4j/langchain4j-community/tree/main/spring-boot-starters</url>
 
     <licenses>
         <license>
@@ -22,6 +22,10 @@
             <comments>A business-friendly OSS license</comments>
         </license>
     </licenses>
+
+    <scm>
+        <url>https://github.com/langchain4j/langchain4j-community/tree/main/spring-boot-starters</url>
+    </scm>
 
     <modules>
         <module>langchain4j-community-mcp-server-spring-boot-starter</module>

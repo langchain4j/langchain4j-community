@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-s3-vectors</artifactId>
     <name>LangChain4j :: Community :: Integration :: Amazon S3 Vectors</name>
+    <description>Amazon S3 Vectors embedding store for LangChain4j</description>
 
     <properties>
         <!--

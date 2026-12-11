@@ -11,6 +11,7 @@
 
     <artifactId>langchain4j-community-responsible-ai</artifactId>
     <name>LangChain4j :: Community :: Integration :: ResponsibleAI</name>
+    <description>Responsible AI Labs moderation model for LangChain4j</description>
 
     <dependencies>
 

@@ -11,6 +11,7 @@
     <artifactId>langchain4j-community-document-loader-exa</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Document loader :: Exa</name>
+    <description>Exa document loader for LangChain4j: loads web search results from Exa as documents</description>
 
     <licenses>
         <license>

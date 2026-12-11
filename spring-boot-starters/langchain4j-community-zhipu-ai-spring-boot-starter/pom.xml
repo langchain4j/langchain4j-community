@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-zhipu-ai-spring-boot-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot starter :: Zhipu AI</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community Zhipu AI integration: configures Zhipu AI models from application properties</description>
 
     <licenses>
         <license>

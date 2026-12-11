@@ -11,6 +11,7 @@
 
     <artifactId>langchain4j-community-zhipu-ai</artifactId>
     <name>LangChain4j :: Community :: Integration :: Zhipu AI</name>
+    <description>Zhipu AI (GLM) chat, embedding and image models for LangChain4j</description>
 
     <licenses>
         <license>

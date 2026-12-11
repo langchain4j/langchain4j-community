@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-cohere-spring-boot-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot starter :: Cohere</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community Cohere integration: configures Cohere chat models from application properties</description>
 
     <licenses>
         <license>

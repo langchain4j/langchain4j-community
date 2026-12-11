@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-vearch-spring-boot4-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot 4 starter :: Vearch</name>
+    <description>Spring Boot 4 starter for the LangChain4j Community Vearch integration: configures a Vearch embedding store from application properties</description>
 
     <licenses>
         <license>

@@ -10,6 +10,7 @@
 
     <artifactId>langchain4j-community-valkey-spring-boot4-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot 4 starter :: Valkey</name>
+    <description>Spring Boot 4 starter for the LangChain4j Community Valkey integration: configures a Valkey embedding store from application properties</description>
 
     <licenses>
         <license>
