@@ -185,14 +185,10 @@ class ClickHouseMetadataFilterMapper {
 
     private static String bindParameter(String type, Object value, Map<String, Object> parameters) {
         String name = "p" + parameters.size();
-        // ClickHouse reads query parameter values in its escaped text format: a backslash starts an escape
-        // sequence and a tab or a line break ends the value
-        String text = String.valueOf(value)
-                .replace("\\", "\\\\")
-                .replace("\t", "\\t")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r");
-        parameters.put(name, text);
+        // client-v2 (>=0.11) escapes String query parameters itself (backslash, tab, newline) so they
+        // survive the server's escaped-text parameter parsing; pre-escaping here would double-escape
+        // and corrupt values containing those characters
+        parameters.put(name, String.valueOf(value));
         return "{" + name + ":" + type + "}";
     }
 
