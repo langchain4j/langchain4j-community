@@ -13,7 +13,7 @@
     <description>Neo4j embedding store and chat memory store for LangChain4j</description>
 
     <properties>
-        <neo4j.version>6.3.0</neo4j.version>
+        <neo4j.version>6.5.0</neo4j.version>
         <neo4j.cypher.dsl.version>2025.3.6</neo4j.cypher.dsl.version>
     </properties>
 
