@@ -24,11 +24,13 @@ class ClickHouseMetadataFilterMapperTest {
                     "active", ClickHouseDataType.Bool));
 
     @Test
-    void should_escape_backslash_tab_and_line_breaks_in_parameter_values() {
+    void should_bind_special_characters_raw_and_leave_escaping_to_the_client() {
 
+        // client-v2 (>=0.11) escapes backslash, tab and newline in String parameters itself;
+        // pre-escaping here would double-escape and corrupt the values
         WhereClause whereClause = mapper.map(metadataKey("name").isEqualTo("a\\b\tc\nd\re"));
 
-        assertThat(whereClause.parameters()).containsExactly(entry("p0", "a\\\\b\\tc\\nd\\re"));
+        assertThat(whereClause.parameters()).containsExactly(entry("p0", "a\\b\tc\nd\re"));
     }
 
     @Test
