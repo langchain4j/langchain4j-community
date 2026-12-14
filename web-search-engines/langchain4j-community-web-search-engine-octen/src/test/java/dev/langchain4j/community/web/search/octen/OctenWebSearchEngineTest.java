@@ -31,7 +31,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -170,9 +169,9 @@ class OctenWebSearchEngineTest {
     }
 
     @Test
-    void skipped_result_urls_are_logged_without_query_or_user_info() {
-        assertThat(OctenWebSearchEngine.forLog("https://user:pass@example.com:8443/a/b?sig=secret#frag"))
-                .isEqualTo("https://example.com:8443/a/b");
+    void skipped_result_urls_are_logged_with_scheme_host_and_port_only() {
+        assertThat(OctenWebSearchEngine.forLog("https://user:pass@example.com:8443/s/share-token?sig=secret#frag"))
+                .isEqualTo("https://example.com:8443");
         assertThat(OctenWebSearchEngine.forLog("not a url")).isEqualTo("<URL not logged>");
         assertThat(OctenWebSearchEngine.forLog(null)).isEqualTo("<URL not logged>");
     }
@@ -450,19 +449,28 @@ class OctenWebSearchEngineTest {
     @Timeout(20)
     void searchAsync_cancellation_aborts_the_in_flight_http_call() throws Exception {
         try (ServerSocket silentServer = new ServerSocket(0)) {
-            CountDownLatch accepted = new CountDownLatch(1);
+            CompletableFuture<Void> requestReceived = new CompletableFuture<>();
             CompletableFuture<Boolean> clientDisconnected = new CompletableFuture<>();
 
             Thread serverThread = new Thread(() -> {
                 try (Socket socket = silentServer.accept()) {
-                    accepted.countDown();
                     InputStream in = socket.getInputStream();
+                    // Cancel only once the request is on the wire, so the test covers an in-flight call.
+                    if (in.read() == -1) {
+                        requestReceived.completeExceptionally(
+                                new IOException("client closed the connection without sending a request"));
+                        return;
+                    }
+                    requestReceived.complete(null);
                     byte[] buffer = new byte[1024];
                     while (in.read(buffer) != -1) {
                         // drain until the cancelled call closes the socket
                     }
                     clientDisconnected.complete(true);
                 } catch (IOException e) {
+                    if (!requestReceived.isDone()) {
+                        requestReceived.completeExceptionally(e);
+                    }
                     clientDisconnected.complete(true); // a socket reset also means the client aborted
                 }
             });
@@ -477,7 +485,7 @@ class OctenWebSearchEngineTest {
             CompletableFuture<WebSearchResults> future =
                     engine.searchAsync(WebSearchRequest.from("What is LangChain4j?"));
 
-            assertThat(accepted.await(5, SECONDS)).isTrue();
+            requestReceived.get(5, SECONDS);
             assertThat(future).isNotDone();
 
             future.cancel(true);

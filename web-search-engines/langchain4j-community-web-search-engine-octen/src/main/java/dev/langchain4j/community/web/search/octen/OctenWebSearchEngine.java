@@ -194,16 +194,15 @@ public class OctenWebSearchEngine implements WebSearchEngine {
     }
 
     /**
-     * Returns scheme, host and path of the URL for debug logs, dropping user info, query and fragment, which can carry
-     * credentials such as signed query strings.
+     * Returns only scheme, host and port of the URL for debug logs: user info, path, query and fragment can all carry
+     * credentials, such as signed query strings or tokens in share links.
      */
     static String forLog(String raw) {
         URI uri = UriUtils.createUriSafely(raw);
         if (uri == null || isNullOrBlank(uri.getScheme()) || isNullOrBlank(uri.getHost())) {
             return "<URL not logged>";
         }
-        return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() == -1 ? "" : ":" + uri.getPort())
-                + (uri.getRawPath() == null ? "" : uri.getRawPath());
+        return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
     }
 
     private static Map<String, String> metadata(OctenSearchResult result) {

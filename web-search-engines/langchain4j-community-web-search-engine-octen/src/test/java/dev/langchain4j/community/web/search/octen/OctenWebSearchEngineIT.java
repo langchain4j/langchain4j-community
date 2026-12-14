@@ -130,6 +130,9 @@ class OctenWebSearchEngineIT extends WebSearchEngineIT {
     // Exact domain or subdomain, so that a host such as notgithub.com does not count as GitHub.
     private static boolean isGitHub(URI url) {
         String host = url.getHost().toLowerCase(Locale.ROOT);
+        if (host.endsWith(".")) {
+            host = host.substring(0, host.length() - 1);
+        }
         return host.equals("github.com") || host.endsWith(".github.com");
     }
 
