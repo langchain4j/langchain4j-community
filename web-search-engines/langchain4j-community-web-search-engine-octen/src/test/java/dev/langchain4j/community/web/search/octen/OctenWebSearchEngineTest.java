@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -347,7 +348,19 @@ class OctenWebSearchEngineTest {
         // exceptionally".
         CompletableFuture<WebSearchResults> future = engineBuilder().build().searchAsync(null);
 
-        assertThat(future).isCompletedExceptionally();
+        assertThat(future)
+                .failsWithin(Duration.ofSeconds(1))
+                .withThrowableOfType(ExecutionException.class)
+                .havingCause()
+                .isInstanceOf(IllegalArgumentException.class)
+                .withMessageContaining("webSearchRequest");
+    }
+
+    @Test
+    void search_rejects_a_null_request_with_a_clear_error() {
+        assertThatThrownBy(() -> engineBuilder().build().search((WebSearchRequest) null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("webSearchRequest");
     }
 
     @Test

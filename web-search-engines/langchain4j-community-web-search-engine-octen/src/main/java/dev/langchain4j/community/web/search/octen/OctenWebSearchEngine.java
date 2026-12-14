@@ -5,6 +5,7 @@ import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellat
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.Utils.isNullOrBlank;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotBlank;
+import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
 import static java.time.Duration.ofSeconds;
 
 import dev.langchain4j.exception.LangChain4jException;
@@ -23,6 +24,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Represents the Octen Web Search API as a {@code WebSearchEngine}.
@@ -40,6 +43,8 @@ import java.util.concurrent.CompletableFuture;
  * the Octen Web Search API and are ignored.
  */
 public class OctenWebSearchEngine implements WebSearchEngine {
+
+    private static final Logger log = LoggerFactory.getLogger(OctenWebSearchEngine.class);
 
     private static final String DEFAULT_BASE_URL = "https://api.octen.ai/";
     private static final Duration DEFAULT_TIMEOUT = ofSeconds(30);
@@ -117,6 +122,7 @@ public class OctenWebSearchEngine implements WebSearchEngine {
     }
 
     private OctenSearchRequest toOctenRequest(WebSearchRequest webSearchRequest) {
+        ensureNotNull(webSearchRequest, "webSearchRequest");
         return OctenSearchRequest.builder()
                 .query(webSearchRequest.searchTerms())
                 .count(webSearchRequest.maxResults())
@@ -146,11 +152,18 @@ public class OctenWebSearchEngine implements WebSearchEngine {
         List<WebSearchOrganicResult> results = new ArrayList<>();
         if (response.getData() != null && response.getData().getResults() != null) {
             for (OctenSearchResult result : response.getData().getResults()) {
-                if (result == null || isNullOrBlank(result.getTitle())) {
+                if (result == null) {
+                    continue;
+                }
+                if (isNullOrBlank(result.getTitle())) {
+                    log.debug("Skipping Octen result {}: missing title", result.getUrl());
                     continue;
                 }
                 URI url = toWebUri(result.getUrl());
                 if (url == null) {
+                    log.debug(
+                            "Skipping Octen result {}: not an absolute http(s) URL with a parsable host",
+                            result.getUrl());
                     continue;
                 }
                 results.add(WebSearchOrganicResult.from(
