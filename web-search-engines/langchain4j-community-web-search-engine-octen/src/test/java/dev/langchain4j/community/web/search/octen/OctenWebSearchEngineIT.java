@@ -10,8 +10,10 @@ import dev.langchain4j.web.search.WebSearchEngineIT;
 import dev.langchain4j.web.search.WebSearchOrganicResult;
 import dev.langchain4j.web.search.WebSearchRequest;
 import dev.langchain4j.web.search.WebSearchResults;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -69,7 +71,7 @@ class OctenWebSearchEngineIT extends WebSearchEngineIT {
                 .search(WebSearchRequest.from("LangChain4j", MAX_RESULTS));
 
         assertThat(results.results()).isNotEmpty();
-        results.results().forEach(result -> assertThat(result.url().getHost()).endsWith("github.com"));
+        assertThat(results.results()).allMatch(result -> isGitHub(result.url()));
     }
 
     @Test
@@ -90,15 +92,14 @@ class OctenWebSearchEngineIT extends WebSearchEngineIT {
 
         // Dynamic mode may return fewer results, or none, so only check what came back.
         assertThat(results.results()).hasSizeLessThanOrEqualTo(MAX_RESULTS);
-        results.results().forEach(result -> assertThat(result.url().getHost()).doesNotEndWith("github.com"));
+        assertThat(results.results()).noneMatch(result -> isGitHub(result.url()));
     }
 
     @Test
     void should_apply_exclude_domains() {
         WebSearchRequest request = WebSearchRequest.from("LangChain4j GitHub repository", 10);
         // The control must contain github.com, or the exclusion below proves nothing.
-        assumeTrue(webSearchEngine.search(request).results().stream()
-                .anyMatch(result -> result.url().getHost().endsWith("github.com")));
+        assumeTrue(webSearchEngine.search(request).results().stream().anyMatch(result -> isGitHub(result.url())));
 
         WebSearchResults results = OctenWebSearchEngine.builder()
                 .apiKey(OCTEN_API_KEY)
@@ -107,9 +108,7 @@ class OctenWebSearchEngineIT extends WebSearchEngineIT {
                 .build()
                 .search(request);
 
-        assertThat(results.results())
-                .isNotEmpty()
-                .noneMatch(result -> result.url().getHost().endsWith("github.com"));
+        assertThat(results.results()).isNotEmpty().noneMatch(result -> isGitHub(result.url()));
     }
 
     @Test
@@ -126,6 +125,12 @@ class OctenWebSearchEngineIT extends WebSearchEngineIT {
                 .get(60, TimeUnit.SECONDS);
 
         assertThat(results.results()).isNotEmpty();
+    }
+
+    // Exact domain or subdomain, so that a host such as notgithub.com does not count as GitHub.
+    private static boolean isGitHub(URI url) {
+        String host = url.getHost().toLowerCase(Locale.ROOT);
+        return host.equals("github.com") || host.endsWith(".github.com");
     }
 
     @Override

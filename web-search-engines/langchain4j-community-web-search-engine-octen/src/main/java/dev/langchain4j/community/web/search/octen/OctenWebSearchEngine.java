@@ -156,14 +156,14 @@ public class OctenWebSearchEngine implements WebSearchEngine {
                     continue;
                 }
                 if (isNullOrBlank(result.getTitle())) {
-                    log.debug("Skipping Octen result {}: missing title", result.getUrl());
+                    log.debug("Skipping Octen result {}: missing title", forLog(result.getUrl()));
                     continue;
                 }
                 URI url = toWebUri(result.getUrl());
                 if (url == null) {
                     log.debug(
                             "Skipping Octen result {}: not an absolute http(s) URL with a parsable host",
-                            result.getUrl());
+                            forLog(result.getUrl()));
                     continue;
                 }
                 results.add(WebSearchOrganicResult.from(
@@ -191,6 +191,19 @@ public class OctenWebSearchEngine implements WebSearchEngine {
             return null;
         }
         return isNullOrBlank(uri.getHost()) ? null : uri;
+    }
+
+    /**
+     * Returns scheme, host and path of the URL for debug logs, dropping user info, query and fragment, which can carry
+     * credentials such as signed query strings.
+     */
+    static String forLog(String raw) {
+        URI uri = UriUtils.createUriSafely(raw);
+        if (uri == null || isNullOrBlank(uri.getScheme()) || isNullOrBlank(uri.getHost())) {
+            return "<URL not logged>";
+        }
+        return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() == -1 ? "" : ":" + uri.getPort())
+                + (uri.getRawPath() == null ? "" : uri.getRawPath());
     }
 
     private static Map<String, String> metadata(OctenSearchResult result) {

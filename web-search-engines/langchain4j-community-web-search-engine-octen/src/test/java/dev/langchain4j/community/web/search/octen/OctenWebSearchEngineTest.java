@@ -14,13 +14,14 @@ import dev.langchain4j.http.client.HttpRequest;
 import dev.langchain4j.http.client.SuccessfulHttpResponse;
 import dev.langchain4j.http.client.sse.ServerSentEventListener;
 import dev.langchain4j.http.client.sse.ServerSentEventParser;
-import dev.langchain4j.internal.SecretMasking;
 import dev.langchain4j.web.search.WebSearchOrganicResult;
 import dev.langchain4j.web.search.WebSearchRequest;
 import dev.langchain4j.web.search.WebSearchResults;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -152,8 +153,28 @@ class OctenWebSearchEngineTest {
     }
 
     @Test
-    void x_api_key_header_is_masked_in_logs() {
-        assertThat(SecretMasking.isSecretName("x-api-key")).isTrue();
+    void request_log_does_not_contain_the_api_key() {
+        String apiKey = "octen-test-key-0123456789abcdef";
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        try {
+            // slf4j-tinylog's default console writer prints to System.out at write time
+            System.setOut(new PrintStream(captured, true, UTF_8));
+            engineBuilder().apiKey(apiKey).logRequests(true).build().search("What is LangChain4j?");
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        String log = captured.toString(UTF_8);
+        assertThat(log).contains("x-api-key").contains("/search").doesNotContain(apiKey);
+    }
+
+    @Test
+    void skipped_result_urls_are_logged_without_query_or_user_info() {
+        assertThat(OctenWebSearchEngine.forLog("https://user:pass@example.com:8443/a/b?sig=secret#frag"))
+                .isEqualTo("https://example.com:8443/a/b");
+        assertThat(OctenWebSearchEngine.forLog("not a url")).isEqualTo("<URL not logged>");
+        assertThat(OctenWebSearchEngine.forLog(null)).isEqualTo("<URL not logged>");
     }
 
     @Test
