@@ -95,6 +95,18 @@
                 <version>${project.version}</version>
             </dependency>
 
+            <dependency>
+                <groupId>dev.langchain4j</groupId>
+                <artifactId>langchain4j-community-reckoning</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>dev.langchain4j</groupId>
+                <artifactId>langchain4j-community-reckoning-embedded</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
             <!-- embedding stores -->
             <dependency>
                 <groupId>dev.langchain4j</groupId>

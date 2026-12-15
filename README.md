@@ -42,7 +42,9 @@ between releases. Pin your dependency versions and read the
   - [Prompt repetition (non-RAG + RAG)](langchain4j-community-prompt-repetition/README.md)
   - [SQL chat memory store](chat-memory-stores/langchain4j-community-sql/README.md)
   - [MongoDB chat memory store](chat-memory-stores/langchain4j-community-mongodb/README.md)
-  - [Lucene content retriever](content-retrievers/langchain4j-community-lucene/README.md)
+   - [Lucene content retriever](content-retrievers/langchain4j-community-lucene/README.md)
+   - [Reckoning model integration](models/langchain4j-community-reckoning/README.md)
+   - [Reckoning embedded integration](models/langchain4j-community-reckoning-embedded/README.md)
   - [Exa document loader](document-loaders/langchain4j-community-document-loader-exa/README.md)
 
 ## Getting Started
@@ -75,6 +77,21 @@ as an example — every other module works the same way.
 <dependency>
     <groupId>dev.langchain4j</groupId>
     <artifactId>langchain4j-community-dashscope</artifactId>
+</dependency>
+```
+
+### Reckoning
+
+[Reckoning](https://github.com/edwardcapriolo/reckoning) is a Java inference
+engine that can be used either through its HTTP server or directly in an
+embedded Java 25 process. The Java 17 HTTP integration exposes LangChain4j's
+`ChatModel` and request-based `EmbeddingModel` APIs.
+
+```xml
+<dependency>
+    <groupId>dev.langchain4j</groupId>
+    <artifactId>langchain4j-community-reckoning</artifactId>
+    <version>${langchain4j.community.version}</version>
 </dependency>
 ```
 
