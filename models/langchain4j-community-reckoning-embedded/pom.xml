@@ -163,6 +163,16 @@
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
+            <plugin>
+                <groupId>org.honton.chas</groupId>
+                <artifactId>license-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <!-- Apache-2.0 (https://github.com/HubSpot/immutables), but the POM declares no license -->
+                        <exclude>com.hubspot.immutables:immutables-exceptions</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>

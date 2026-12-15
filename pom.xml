@@ -47,7 +47,6 @@
         <module>models/langchain4j-community-model-registry</module>
         <module>models/langchain4j-community-responsible-ai</module>
         <module>models/langchain4j-community-reckoning</module>
-        <module>models/langchain4j-community-reckoning-embedded</module>
 
         <!-- Integration of embedding store -->
         <module>embedding-stores/langchain4j-community-clickhouse</module>
@@ -361,6 +360,16 @@
             </activation>
             <modules>
                 <module>embedding-stores/langchain4j-community-arcadedb</module>
+            </modules>
+        </profile>
+
+        <profile>
+            <id>jdk25-modules</id>
+            <activation>
+                <jdk>[25,)</jdk>
+            </activation>
+            <modules>
+                <module>models/langchain4j-community-reckoning-embedded</module>
             </modules>
         </profile>
 
