@@ -4,12 +4,13 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-community</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
     <artifactId>langchain4j-community-valkey</artifactId>
     <name>LangChain4j :: Community :: Integration :: Valkey</name>
+    <description>Valkey embedding store for LangChain4j</description>
 
     <licenses>
         <license>
@@ -31,7 +32,7 @@
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
-                <version>3.20.0</version>
+                <version>3.22.0</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -48,7 +49,9 @@
             <groupId>io.valkey</groupId>
             <artifactId>valkey-glide</artifactId>
             <version>${valkey-glide.version}</version>
-            <classifier>${os.detected.classifier}</classifier>
+            <!-- The default (unclassified) artifact ships natives for every supported OS.
+                 A classifier would be interpolated by flatten-maven-plugin on the release
+                 machine and then pinned into the published POM (see #944). -->
         </dependency>
 
         <dependency>
@@ -121,15 +124,5 @@
         </dependency>
 
     </dependencies>
-
-    <build>
-        <extensions>
-            <extension>
-                <groupId>kr.motd.maven</groupId>
-                <artifactId>os-maven-plugin</artifactId>
-                <version>1.7.1</version>
-            </extension>
-        </extensions>
-    </build>
 
 </project>

@@ -10,6 +10,8 @@ import dev.langchain4j.store.embedding.EmbeddingSearchResult;
 import dev.langchain4j.store.embedding.filter.Filter;
 import dev.langchain4j.store.embedding.filter.comparison.IsEqualTo;
 import dev.langchain4j.store.embedding.filter.comparison.IsIn;
+import dev.langchain4j.store.embedding.filter.comparison.IsNotEqualTo;
+import dev.langchain4j.store.embedding.filter.comparison.IsNotIn;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -76,6 +78,18 @@ class DuckDBEmbeddingStoreMetadataFilterTest {
         store.removeAll(new IsEqualTo("author", "O'Brien"));
 
         assertThat(store.search(searchRequest(null)).matches()).hasSize(1);
+    }
+
+    @Test
+    void should_parenthesise_compound_conditions() {
+        DuckDBMetadataFilterMapper mapper = new DuckDBMetadataFilterMapper();
+
+        assertThat(mapper.map(new IsEqualTo("tenant", "a").and(new IsNotEqualTo("k", "x"))))
+                .isEqualTo("(((metadata->>'tenant')::text is not null and (metadata->>'tenant')::text = 'a')"
+                        + " and ((metadata->>'k')::text is null or (metadata->>'k')::text != 'x'))");
+        assertThat(mapper.map(new IsEqualTo("tenant", "a").and(new IsNotIn("k", List.of("x")))))
+                .isEqualTo("(((metadata->>'tenant')::text is not null and (metadata->>'tenant')::text = 'a')"
+                        + " and ((metadata->>'k') is null or (metadata->>'k') not in ('x')))");
     }
 
     private static void add(DuckDBEmbeddingStore store, String key, String value) {

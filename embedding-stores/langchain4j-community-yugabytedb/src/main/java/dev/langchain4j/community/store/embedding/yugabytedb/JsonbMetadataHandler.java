@@ -85,7 +85,7 @@ class JsonbMetadataHandler implements MetadataHandler {
 
     @Override
     public String whereClause(Filter filter) {
-        return filterMapper.map(filter);
+        return filterMapper.map(filter).sql();
     }
 
     @Override
@@ -120,9 +120,7 @@ class JsonbMetadataHandler implements MetadataHandler {
     @Override
     public int setFilterParameters(PreparedStatement statement, Filter filter, int parameterStartIndex)
             throws SQLException {
-        // For JSONB storage, filter parameters are handled by the filter mapper
-        // No additional parameter binding needed as values are embedded in the WHERE clause
-        return parameterStartIndex;
+        return filterMapper.map(filter).bindParameters(statement, parameterStartIndex);
     }
 
     /**

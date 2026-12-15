@@ -112,7 +112,7 @@ public class YugabyteDBMetadataFilterMapper {
 
     private FilterResult mapContainsString(ContainsString filter) {
         String clause = String.format(
-                "metadata->>'%s' IS NOT NULL AND metadata->>'%s' ~ ?",
+                "(metadata->>'%s' IS NOT NULL AND metadata->>'%s' ~ ?)",
                 sanitizeKey(filter.key()), sanitizeKey(filter.key()));
         List<Object> params = new ArrayList<>();
         params.add(filter.comparisonValue());
@@ -121,7 +121,7 @@ public class YugabyteDBMetadataFilterMapper {
 
     private FilterResult mapIsEqualTo(IsEqualTo filter) {
         String clause = String.format(
-                "metadata->>'%s' IS NOT NULL AND metadata->>'%s' = ?",
+                "(metadata->>'%s' IS NOT NULL AND metadata->>'%s' = ?)",
                 sanitizeKey(filter.key()), sanitizeKey(filter.key()));
         List<Object> params = new ArrayList<>();
         params.add(filter.comparisonValue());
@@ -130,7 +130,7 @@ public class YugabyteDBMetadataFilterMapper {
 
     private FilterResult mapIsNotEqualTo(IsNotEqualTo filter) {
         String clause = String.format(
-                "metadata->>'%s' IS NULL OR metadata->>'%s' != ?",
+                "(metadata->>'%s' IS NULL OR metadata->>'%s' != ?)",
                 sanitizeKey(filter.key()), sanitizeKey(filter.key()));
         List<Object> params = new ArrayList<>();
         params.add(filter.comparisonValue());
@@ -228,7 +228,8 @@ public class YugabyteDBMetadataFilterMapper {
             placeholders.append("?");
         }
 
-        String clause = String.format("metadata->>'%s' IS NULL OR metadata->>'%s' NOT IN (%s)", key, key, placeholders);
+        String clause =
+                String.format("(metadata->>'%s' IS NULL OR metadata->>'%s' NOT IN (%s))", key, key, placeholders);
         List<Object> params = new ArrayList<>(values);
         return new FilterResult(clause, params);
     }

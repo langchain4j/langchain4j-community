@@ -4,13 +4,14 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-community-spring-boot-starters</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
     <artifactId>langchain4j-community-s3-vectors-spring-boot-starter</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Spring Boot starter :: Amazon S3 Vectors</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community Amazon S3 Vectors integration: configures an Amazon S3 Vectors embedding store from application properties</description>
 
     <licenses>
         <license>
@@ -26,7 +27,7 @@
             The s3vectors artifact was introduced in AWS SDK 2.41.0; align with the version used by
             the langchain4j-community-s3-vectors module.
         -->
-        <aws.sdk.version>2.59.7</aws.sdk.version>
+        <aws.sdk.version>2.60.0</aws.sdk.version>
     </properties>
 
     <dependencyManagement>

@@ -26,6 +26,7 @@ import dev.langchain4j.mcp.protocol.McpInitializeResult;
 import dev.langchain4j.mcp.protocol.McpJsonRpcMessage;
 import dev.langchain4j.mcp.protocol.McpListToolsRequest;
 import dev.langchain4j.mcp.protocol.McpListToolsResult;
+import dev.langchain4j.mcp.protocol.McpPingResponse;
 import dev.langchain4j.service.tool.DefaultToolExecutor;
 import dev.langchain4j.service.tool.ToolExecutionResult;
 import dev.langchain4j.service.tool.ToolExecutor;
@@ -56,14 +57,16 @@ import org.slf4j.LoggerFactory;
  * <p>This server supports:
  *
  * <ul>
- *   <li>{@code initialize}
+ *   <li>{@code initialize}, {@code ping}
  *   <li>{@code tools/list}, {@code tools/call}
  *   <li>{@code resources/list}, {@code resources/read}
  *   <li>{@code prompts/list}, {@code prompts/get}
  * </ul>
  *
  * <p>Capabilities are negotiated in {@code initialize}: {@code resources} and {@code prompts} are
- * only advertised when at least one resource or prompt is registered.
+ * only advertised when at least one resource or prompt is registered. The protocol version is negotiated
+ * there too: the version the client requests is used when it is one of {@link #SUPPORTED_PROTOCOL_VERSIONS},
+ * otherwise the latest supported version is offered.
  *
  * <p>This module is intentionally transport-agnostic. See {@code StdioMcpServerTransport} for a
  * process-based (stdin/stdout) transport implementation.
@@ -75,7 +78,11 @@ public class McpServer {
 
     private static final Logger LOG = LoggerFactory.getLogger(McpServer.class);
 
-    private static final String DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+    /**
+     * The MCP protocol versions this server supports, latest first.
+     */
+    public static final List<String> SUPPORTED_PROTOCOL_VERSIONS = List.of("2025-06-18", "2025-03-26", "2024-11-05");
+
     private static final String DEFAULT_SERVER_NAME = "LangChain4j";
     private static final int ERROR_CODE_INVALID_REQUEST = -32600;
     private static final int ERROR_CODE_METHOD_NOT_FOUND = -32601;
@@ -174,6 +181,7 @@ public class McpServer {
         try {
             return switch (method) {
                 case "initialize" -> handleInitialize(parseInitializeRequest(id, message));
+                case "ping" -> new McpPingResponse(id);
                 case "tools/list" -> handleListTools(parseListToolsRequest(id, message));
                 case "tools/call" -> handleCallTool(parseCallToolRequest(id, message));
                 case "resources/list" -> handleListResources(id);
@@ -186,9 +194,13 @@ public class McpServer {
                             new McpErrorResponse.Error(
                                     ERROR_CODE_METHOD_NOT_FOUND, "Method not found: " + method, null));
             };
-        } catch (Exception e) {
+        } catch (IllegalArgumentException e) {
+            // thrown when params cannot be mapped to the expected types; the message names internal classes
+            LOG.debug("Invalid params for method {}", method, e);
             return new McpErrorResponse(
-                    id, new McpErrorResponse.Error(ERROR_CODE_INVALID_PARAMS, safeMessage(e), null));
+                    id, new McpErrorResponse.Error(ERROR_CODE_INVALID_PARAMS, "Invalid params", null));
+        } catch (Exception e) {
+            return internalError(id, "Internal error", e);
         }
     }
 
@@ -198,10 +210,11 @@ public class McpServer {
     }
 
     private McpInitializeResult handleInitialize(McpInitializeRequest request) {
-        String protocolVersion = DEFAULT_PROTOCOL_VERSION;
-        if (request.getParams() != null
-                && (request.getParams() instanceof McpInitializeParams mcpInitializeParams)
-                && mcpInitializeParams.getProtocolVersion() != null) {
+        String protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.get(0);
+        // List.of(...).contains(null) throws, hence the explicit null check
+        if (request.getParams() instanceof McpInitializeParams mcpInitializeParams
+                && mcpInitializeParams.getProtocolVersion() != null
+                && SUPPORTED_PROTOCOL_VERSIONS.contains(mcpInitializeParams.getProtocolVersion())) {
             protocolVersion = mcpInitializeParams.getProtocolVersion();
         }
         McpInitializeResult.Capabilities capabilities =

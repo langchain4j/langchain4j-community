@@ -4,6 +4,7 @@ import static dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metad
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.langchain4j.data.document.Metadata;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2QuantizedEmbeddingModel;
@@ -273,5 +274,33 @@ class OceanBaseFilterIT {
         assertThat(results.matches())
                 .extracting(m -> m.embedded().metadata().toMap().get("category"))
                 .containsOnly("programming");
+    }
+
+    @Test
+    void should_match_filter_values_with_special_characters_literally() {
+        List<String> values = List.of("O'Brien", "back\\slash", "x\\'y", "50%", "under_score", "plain");
+        Embedding embedding = embeddingModel.embed("test").content();
+        for (String value : values) {
+            embeddingStore.add(embedding, TextSegment.from(value, new Metadata().put("k", value)));
+        }
+
+        for (String value : values) {
+            assertThat(searchTexts(metadataKey("k").isEqualTo(value))).containsExactly(value);
+        }
+        assertThat(searchTexts(metadataKey("k").isIn("O'Brien"))).containsExactly("O'Brien");
+        assertThat(searchTexts(metadataKey("k").containsString("%"))).containsExactly("50%");
+        assertThat(searchTexts(metadataKey("k").containsString("_"))).containsExactly("under_score");
+        assertThat(searchTexts(metadataKey("k").containsString("\\'"))).containsExactly("x\\'y");
+    }
+
+    private List<String> searchTexts(Filter filter) {
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("test").content())
+                .filter(filter)
+                .maxResults(100)
+                .build();
+        return embeddingStore.search(request).matches().stream()
+                .map(match -> match.embedded().text())
+                .toList();
     }
 }

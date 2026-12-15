@@ -4,12 +4,13 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-community-spring-boot4-starters</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
     <artifactId>langchain4j-community-valkey-spring-boot4-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot 4 starter :: Valkey</name>
+    <description>Spring Boot 4 starter for the LangChain4j Community Valkey integration: configures a Valkey embedding store from application properties</description>
 
     <licenses>
         <license>
@@ -30,7 +31,7 @@
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
-                <version>3.20.0</version>
+                <version>3.22.0</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -47,7 +48,9 @@
             <groupId>io.valkey</groupId>
             <artifactId>valkey-glide</artifactId>
             <version>${valkey-glide.version}</version>
-            <classifier>${os.detected.classifier}</classifier>
+            <!-- The default (unclassified) artifact ships natives for every supported OS.
+                 A classifier would be interpolated by flatten-maven-plugin on the release
+                 machine and then pinned into the published POM (see #944). -->
         </dependency>
 
         <dependency>
@@ -120,13 +123,6 @@
                 </configuration>
             </plugin>
         </plugins>
-        <extensions>
-            <extension>
-                <groupId>kr.motd.maven</groupId>
-                <artifactId>os-maven-plugin</artifactId>
-                <version>1.7.1</version>
-            </extension>
-        </extensions>
     </build>
 
 </project>

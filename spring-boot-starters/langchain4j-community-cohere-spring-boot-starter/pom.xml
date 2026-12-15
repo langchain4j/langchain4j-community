@@ -4,12 +4,13 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-community-spring-boot-starters</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
     <artifactId>langchain4j-community-cohere-spring-boot-starter</artifactId>
     <name>LangChain4j :: Community :: Spring Boot starter :: Cohere</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community Cohere integration: configures Cohere chat models from application properties</description>
 
     <licenses>
         <license>

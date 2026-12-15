@@ -58,13 +58,13 @@ public class DuckDBMetadataFilterMapper {
 
     private String mapEqual(IsEqualTo isEqualTo) {
         String key = formatKey(isEqualTo.key(), isEqualTo.comparisonValue().getClass());
-        return format("%s is not null and %s = %s", key, key, formatValue(isEqualTo.comparisonValue()));
+        return format("(%s is not null and %s = %s)", key, key, formatValue(isEqualTo.comparisonValue()));
     }
 
     private String mapNotEqual(IsNotEqualTo isNotEqualTo) {
         String key =
                 formatKey(isNotEqualTo.key(), isNotEqualTo.comparisonValue().getClass());
-        return format("%s is null or %s != %s", key, key, formatValue(isNotEqualTo.comparisonValue()));
+        return format("(%s is null or %s != %s)", key, key, formatValue(isNotEqualTo.comparisonValue()));
     }
 
     private String mapGreaterThan(IsGreaterThan isGreaterThan) {
@@ -105,15 +105,15 @@ public class DuckDBMetadataFilterMapper {
 
     private String mapNotIn(IsNotIn isNotIn) {
         String key = formatKeyAsString(isNotIn.key());
-        return format("%s is null or %s not in %s", key, key, formatValuesAsString(isNotIn.comparisonValues()));
+        return format("(%s is null or %s not in %s)", key, key, formatValuesAsString(isNotIn.comparisonValues()));
     }
 
     private String mapAnd(And and) {
-        return format("%s and %s", map(and.left()), map(and.right()));
+        return format("(%s and %s)", map(and.left()), map(and.right()));
     }
 
     private String mapNot(Not not) {
-        return format("not(%s)", map(not.expression()));
+        return format("(not(%s))", map(not.expression()));
     }
 
     private String mapOr(Or or) {

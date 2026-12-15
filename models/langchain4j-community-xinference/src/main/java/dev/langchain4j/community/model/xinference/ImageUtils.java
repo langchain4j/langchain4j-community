@@ -1,29 +1,25 @@
 package dev.langchain4j.community.model.xinference;
 
-import static dev.langchain4j.internal.Utils.readBytes;
-
 import dev.langchain4j.community.model.xinference.client.chat.message.ImageUrl;
 import dev.langchain4j.data.image.Image;
-import java.util.Arrays;
+import dev.langchain4j.exception.UnsupportedFeatureException;
 import java.util.Base64;
-import java.util.List;
 import java.util.Objects;
 
 class ImageUtils {
 
-    private static final List<String> SUPPORTED_URL_SCHEMES = Arrays.asList("http", "https", "file");
+    static final String IMAGE_URL_NOT_SUPPORTED = "Xinference does not support images given by URL; it needs the image"
+            + " content. Create the image from the content of a file or from its bytes, for example"
+            + " Image.builder().base64Data(base64Data).mimeType(mimeType).build()";
 
     static byte[] imageByteArray(Image image) {
         if (image.base64Data() != null && !image.base64Data().isBlank()) {
             return Base64.getDecoder().decode(image.base64Data());
-        } else {
-            if (SUPPORTED_URL_SCHEMES.contains(image.url().getScheme())) {
-                return readBytes(image.url().toString());
-            } else {
-                throw new RuntimeException("only supports http/https and file urls. unsupported url scheme: "
-                        + image.url().getScheme());
-            }
         }
+        if (image.url() == null) {
+            throw new IllegalArgumentException("The image has neither base64 data nor a URL");
+        }
+        throw new UnsupportedFeatureException(IMAGE_URL_NOT_SUPPORTED);
     }
 
     static ImageUrl base64Image(Image image, String detailLevel) {

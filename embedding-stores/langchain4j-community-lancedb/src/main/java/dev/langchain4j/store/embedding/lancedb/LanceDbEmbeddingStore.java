@@ -28,7 +28,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.Float4Vector;
@@ -170,7 +169,7 @@ public class LanceDbEmbeddingStore implements EmbeddingStore<TextSegment> {
         try {
             DeleteFromTableRequest request = new DeleteFromTableRequest();
             request.setId(Arrays.asList(tableName));
-            request.setPredicate(ID_COLUMN + " = '" + id + "'");
+            request.setPredicate(idPredicate(List.of(id)));
             namespace.deleteFromTable(request);
         } catch (Exception e) {
             throw new RuntimeException("Failed to remove from LanceDB", e);
@@ -184,11 +183,9 @@ public class LanceDbEmbeddingStore implements EmbeddingStore<TextSegment> {
         }
         ensureTableCreated();
         try {
-            String predicate = ID_COLUMN + " IN ("
-                    + ids.stream().map(id -> "'" + id + "'").collect(Collectors.joining(", ")) + ")";
             DeleteFromTableRequest request = new DeleteFromTableRequest();
             request.setId(Arrays.asList(tableName));
-            request.setPredicate(predicate);
+            request.setPredicate(idPredicate(ids));
             namespace.deleteFromTable(request);
         } catch (Exception e) {
             throw new RuntimeException("Failed to remove from LanceDB", e);
@@ -221,6 +218,10 @@ public class LanceDbEmbeddingStore implements EmbeddingStore<TextSegment> {
         } catch (Exception e) {
             throw new RuntimeException("Failed to remove from LanceDB", e);
         }
+    }
+
+    static String idPredicate(Collection<String> ids) {
+        return ID_COLUMN + " IN (" + LanceDbFilterMapper.formatCollection(ids) + ")";
     }
 
     private void addInternal(List<String> ids, List<Embedding> embeddings, List<TextSegment> textSegments) {

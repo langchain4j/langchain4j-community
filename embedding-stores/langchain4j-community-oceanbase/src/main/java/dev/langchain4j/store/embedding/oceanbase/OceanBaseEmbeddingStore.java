@@ -377,7 +377,7 @@ public class OceanBaseEmbeddingStore implements EmbeddingStore<TextSegment> {
         String vectorString = convertEmbeddingToString(vectorArray);
 
         String distanceFunc = getDistanceFunctionName(metricType);
-        String whereExpr = buildWhereExpression(request.filter(), fieldDefinition);
+        WhereClause whereClause = buildWhereExpression(request.filter(), fieldDefinition);
 
         StringBuilder sql = new StringBuilder();
         sql.append("SELECT `").append(fieldDefinition.getIdFieldName()).append("`, ");
@@ -402,8 +402,8 @@ public class OceanBaseEmbeddingStore implements EmbeddingStore<TextSegment> {
         }
         sql.append(" FROM `").append(tableName).append("`");
 
-        if (whereExpr != null && !whereExpr.trim().isEmpty()) {
-            sql.append(" WHERE ").append(whereExpr);
+        if (whereClause != null) {
+            sql.append(" WHERE ").append(whereClause.sql());
         }
 
         sql.append(" ORDER BY ")
@@ -426,8 +426,9 @@ public class OceanBaseEmbeddingStore implements EmbeddingStore<TextSegment> {
 
             pstmt.setString(1, vectorString);
             pstmt.setString(2, vectorString);
-            pstmt.setString(3, vectorString);
-            pstmt.setInt(4, request.maxResults());
+            int index = whereClause == null ? 3 : whereClause.bindParameters(pstmt, 3);
+            pstmt.setString(index, vectorString);
+            pstmt.setInt(index + 1, request.maxResults());
 
             try (ResultSet rs = pstmt.executeQuery()) {
                 while (rs.next()) {
@@ -469,7 +470,7 @@ public class OceanBaseEmbeddingStore implements EmbeddingStore<TextSegment> {
 
     private List<EmbeddingMatch<TextSegment>> performFulltextSearch(
             String queryText, Embedding queryEmbedding, Filter filter, int maxResults) {
-        String whereExpr = buildWhereExpression(filter, fieldDefinition);
+        WhereClause whereClause = buildWhereExpression(filter, fieldDefinition);
 
         StringBuilder sql = new StringBuilder();
         sql.append("SELECT `").append(fieldDefinition.getIdFieldName()).append("`, ");
@@ -486,8 +487,8 @@ public class OceanBaseEmbeddingStore implements EmbeddingStore<TextSegment> {
                 .append(fieldDefinition.getTextFieldName())
                 .append("`) AGAINST(? IN NATURAL LANGUAGE MODE)");
 
-        if (whereExpr != null && !whereExpr.trim().isEmpty()) {
-            sql.append(" AND ").append(whereExpr);
+        if (whereClause != null) {
+            sql.append(" AND ").append(whereClause.sql());
         }
 
         sql.append(" ORDER BY score DESC LIMIT ?");
@@ -498,7 +499,8 @@ public class OceanBaseEmbeddingStore implements EmbeddingStore<TextSegment> {
 
             pstmt.setString(1, queryText);
             pstmt.setString(2, queryText);
-            pstmt.setInt(3, maxResults);
+            int index = whereClause == null ? 3 : whereClause.bindParameters(pstmt, 3);
+            pstmt.setInt(index, maxResults);
 
             try (ResultSet rs = pstmt.executeQuery()) {
                 while (rs.next()) {
@@ -758,12 +760,19 @@ public class OceanBaseEmbeddingStore implements EmbeddingStore<TextSegment> {
     @Override
     public void removeAll(Filter filter) {
         ensureNotNull(filter, "filter");
-        String whereExpr = buildWhereExpression(filter, fieldDefinition);
-        if (whereExpr == null || whereExpr.trim().isEmpty()) {
+        WhereClause whereClause = buildWhereExpression(filter, fieldDefinition);
+        if (whereClause == null || whereClause.sql().trim().isEmpty()) {
             throw new UnsupportedOperationException("removeAll(Filter) requires a valid filter expression");
         }
-        String sql = format("DELETE FROM `%s` WHERE %s", tableName, whereExpr);
-        executeUpdate(sql);
+        String sql = format("DELETE FROM `%s` WHERE %s", tableName, whereClause.sql());
+        try (Connection connection = getConnection();
+                PreparedStatement pstmt = connection.prepareStatement(sql)) {
+            whereClause.bindParameters(pstmt, 1);
+            pstmt.executeUpdate();
+        } catch (SQLException e) {
+            log.error("Failed to execute SQL: {}", sql, e);
+            throw new OceanBaseRequestFailedException(format("Failed to execute SQL: %s", sql), e);
+        }
     }
 
     @Override

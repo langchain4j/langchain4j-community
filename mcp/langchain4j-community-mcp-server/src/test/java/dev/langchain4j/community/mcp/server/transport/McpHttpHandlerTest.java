@@ -34,6 +34,23 @@ class McpHttpHandlerTest {
     }
 
     @Test
+    void should_reject_unsupported_protocol_version_header() throws Exception {
+        McpHttpHandler.Response response = post(handler, INITIALIZE, Map.of("MCP-Protocol-Version", "2099-01-01"));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        JsonNode json = OBJECT_MAPPER.readTree(response.body());
+        assertThat(json.at("/error/code").asInt()).isEqualTo(-32600);
+        assertThat(json.at("/error/message").asText()).contains("2025-06-18");
+    }
+
+    @Test
+    void should_accept_supported_protocol_version_header() {
+        McpHttpHandler.Response response = post(handler, INITIALIZE, Map.of("mcp-protocol-version", "2025-06-18"));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void should_call_tool() throws Exception {
         String body = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\","
                 + "\"params\":{\"name\":\"add\",\"arguments\":{\"a\":1,\"b\":2}}}";

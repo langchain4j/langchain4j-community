@@ -4,13 +4,14 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-community</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
     <artifactId>langchain4j-community-neo4j-retriever</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Content Retriever :: Neo4j</name>
+    <description>Neo4j content retriever for LangChain4j that turns questions into Cypher queries, and a knowledge graph writer</description>
 
     <properties>
         <neo4j.version>6.3.0</neo4j.version>

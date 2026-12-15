@@ -21,6 +21,13 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Xinference image model.
+ * <p>
+ * To edit an image, give its content as base64 data, for example
+ * {@code Image.builder().base64Data(base64Data).mimeType("image/png").build()}. The image and the mask are sent to
+ * Xinference as the bytes of their files. Images given by URL are not supported.
+ */
 public class XinferenceImageModel implements ImageModel {
     private final XinferenceClient client;
     private final String modelName;
@@ -121,6 +128,7 @@ public class XinferenceImageModel implements ImageModel {
 
     @Override
     public Response<Image> edit(Image image, String prompt) {
+        byte[] imageBytes = imageByteArray(image);
         ImageRequest request = ImageRequest.builder()
                 .model(modelName)
                 .prompt(prompt)
@@ -130,13 +138,15 @@ public class XinferenceImageModel implements ImageModel {
                 .kwargs(kwargs)
                 .user(user)
                 .build();
-        ImageResponse response = withRetry(() -> client.variations(request, imageByteArray(image)), maxRetries)
+        ImageResponse response = withRetry(() -> client.variations(request, imageBytes), maxRetries)
                 .execute();
         return Response.from(fromImageData(response.getData().get(0)));
     }
 
     @Override
     public Response<Image> edit(Image image, Image mask, String prompt) {
+        byte[] imageBytes = imageByteArray(image);
+        byte[] maskBytes = imageByteArray(mask);
         ImageRequest request = ImageRequest.builder()
                 .model(modelName)
                 .prompt(prompt)
@@ -146,8 +156,7 @@ public class XinferenceImageModel implements ImageModel {
                 .kwargs(kwargs)
                 .user(user)
                 .build();
-        ImageResponse response = withRetry(
-                        () -> client.inpainting(request, imageByteArray(image), imageByteArray(mask)), maxRetries)
+        ImageResponse response = withRetry(() -> client.inpainting(request, imageBytes, maskBytes), maxRetries)
                 .execute();
         return Response.from(fromImageData(response.getData().get(0)));
     }

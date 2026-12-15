@@ -4,12 +4,13 @@
     <parent>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-community-spring-boot-starters</artifactId>
-        <version>1.25.0-beta35-SNAPSHOT</version>
+        <version>1.26.0-beta36-SNAPSHOT</version>
     </parent>
 
     <artifactId>langchain4j-community-vearch-spring-boot-starter</artifactId>
     <packaging>jar</packaging>
     <name>LangChain4j :: Community :: Spring Boot starter :: Vearch</name>
+    <description>Spring Boot 3 starter for the LangChain4j Community Vearch integration: configures a Vearch embedding store from application properties</description>
 
     <properties>
         <skipVearchITs>${skipITs}</skipVearchITs>

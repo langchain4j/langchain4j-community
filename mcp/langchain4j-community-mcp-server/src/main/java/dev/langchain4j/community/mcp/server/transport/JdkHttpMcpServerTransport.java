@@ -9,6 +9,7 @@ import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.community.mcp.server.McpServer;
+import dev.langchain4j.internal.VirtualThreadUtils;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,6 +25,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 /**
  * Serves an {@link McpServer} over the stateless Streamable HTTP transport (see {@link McpHttpHandler}) using the
@@ -40,8 +42,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * }</pre>
  *
  * The server binds to {@code 127.0.0.1} by default, as the specification recommends for local servers; set
- * {@link Builder#host(String)} to {@code 0.0.0.0} to accept remote connections. Applications that already run an
- * HTTP server (e.g. a servlet container) should mount {@link McpHttpHandler} on it instead.
+ * {@link Builder#host(String)} to {@code 0.0.0.0} to accept remote connections. Every client that can reach the
+ * server can then list and call its tools, unless an {@link Builder#authenticator(McpHttpAuthenticator)} is set.
+ * Applications that already run an HTTP server (e.g. a servlet container) should mount {@link McpHttpHandler} on it
+ * instead.
  */
 public class JdkHttpMcpServerTransport implements Closeable {
 
@@ -58,14 +62,18 @@ public class JdkHttpMcpServerTransport implements Closeable {
 
     private JdkHttpMcpServerTransport(Builder builder) {
         this.handler = new McpHttpHandler(
-                ensureNotNull(builder.server, "server"), getOrDefault(builder.allowedOrigins, List.of()));
+                ensureNotNull(builder.server, "server"),
+                getOrDefault(builder.allowedOrigins, List.of()),
+                builder.authenticator);
         this.path = ensureNotBlank(getOrDefault(builder.path, "/mcp"), "path");
         this.maxRequestBodySize = ensureGreaterThanZero(
                 getOrDefault(builder.maxRequestBodySize, DEFAULT_MAX_REQUEST_BODY_SIZE), "maxRequestBodySize");
         int port = ensureBetween(getOrDefault(builder.port, 8080), 0, 65535, "port");
         String host = getOrDefault(builder.host, "127.0.0.1");
-        this.executor =
-                newExecutor(ensureGreaterThanZero(getOrDefault(builder.maxThreads, DEFAULT_MAX_THREADS), "maxThreads"));
+        int maxThreads = ensureGreaterThanZero(getOrDefault(builder.maxThreads, DEFAULT_MAX_THREADS), "maxThreads");
+        this.executor = getOrDefault(builder.virtualThreads, false)
+                ? VirtualThreadUtils.createVirtualThreadExecutor()
+                : newExecutor(maxThreads);
         try {
             this.httpServer = HttpServer.create(new InetSocketAddress(host, port), 0);
         } catch (IOException e) {
@@ -129,12 +137,17 @@ public class JdkHttpMcpServerTransport implements Closeable {
         if (!path.equals(exchange.getRequestURI().getPath())) {
             return McpHttpHandler.Response.empty(404);
         }
-        String body = readBody(exchange.getRequestBody());
-        if (body == null) {
-            return McpHttpHandler.Response.empty(413);
-        }
+        Function<String, String> headers = exchange.getRequestHeaders()::getFirst;
         try {
-            return handler.handle(exchange.getRequestMethod(), exchange.getRequestHeaders()::getFirst, body);
+            McpHttpHandler.Response rejection = handler.checkAccess(headers);
+            if (rejection != null) {
+                return rejection;
+            }
+            String body = readBody(exchange.getRequestBody());
+            if (body == null) {
+                return McpHttpHandler.Response.empty(413);
+            }
+            return handler.handleAccepted(exchange.getRequestMethod(), headers, body);
         } catch (RuntimeException e) {
             return McpHttpHandler.Response.empty(500);
         }
@@ -190,7 +203,9 @@ public class JdkHttpMcpServerTransport implements Closeable {
         private Integer port;
         private String path;
         private Collection<String> allowedOrigins;
+        private McpHttpAuthenticator authenticator;
         private Integer maxThreads;
+        private Boolean virtualThreads;
         private Integer maxRequestBodySize;
 
         /**
@@ -235,10 +250,31 @@ public class JdkHttpMcpServerTransport implements Closeable {
         }
 
         /**
+         * Decides whether a request is authenticated, e.g. {@link McpHttpAuthenticator#bearerToken(String)};
+         * requests that are not are answered with {@code 401 Unauthorized}. Default: none, requests are not
+         * authenticated.
+         */
+        public Builder authenticator(McpHttpAuthenticator authenticator) {
+            this.authenticator = authenticator;
+            return this;
+        }
+
+        /**
          * The maximum number of requests handled concurrently. Default: {@code 64}.
+         * Ignored when {@link #virtualThreads(boolean)} is enabled.
          */
         public Builder maxThreads(int maxThreads) {
             this.maxThreads = maxThreads;
+            return this;
+        }
+
+        /**
+         * Whether to handle each request on its own virtual thread instead of a bounded pool of platform threads,
+         * so that tools blocking on I/O do not limit how many requests are served concurrently.
+         * Requires Java 21 or later; {@link #build()} fails on earlier versions. Default: {@code false}.
+         */
+        public Builder virtualThreads(boolean virtualThreads) {
+            this.virtualThreads = virtualThreads;
             return this;
         }
 

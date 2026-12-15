@@ -3,6 +3,7 @@ package dev.langchain4j.community.mcp.server;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.langchain4j.agent.tool.Tool;
@@ -122,6 +123,70 @@ class McpServerTest {
 
         McpInitializeResult initializeResult = (McpInitializeResult) response;
         assertThat(initializeResult.getResult().getProtocolVersion()).isEqualTo("2025-06-18");
+    }
+
+    @Test
+    void should_offer_latest_protocol_version_when_requested_one_is_not_supported() {
+        McpServer server = new McpServer(List.of(new Calculator()));
+
+        McpJsonRpcMessage response = server.handle(initialize("2099-01-01"));
+
+        assertThat(((McpInitializeResult) response).getResult().getProtocolVersion())
+                .isEqualTo("2025-06-18");
+    }
+
+    @Test
+    void should_accept_older_supported_protocol_version() {
+        McpServer server = new McpServer(List.of(new Calculator()));
+
+        McpJsonRpcMessage response = server.handle(initialize("2024-11-05"));
+
+        assertThat(((McpInitializeResult) response).getResult().getProtocolVersion())
+                .isEqualTo("2024-11-05");
+    }
+
+    @Test
+    void should_answer_ping_with_empty_result() throws Exception {
+        McpServer server = new McpServer(List.of(new Calculator()));
+
+        ObjectNode request = OBJECT_MAPPER.createObjectNode();
+        request.put("jsonrpc", "2.0");
+        request.put("id", 5);
+        request.put("method", "ping");
+
+        JsonNode json = OBJECT_MAPPER.valueToTree(server.handle(request));
+
+        assertThat(json.get("id").asLong()).isEqualTo(5);
+        assertThat(json.get("result").isObject()).isTrue();
+        assertThat(json.get("result").isEmpty()).isTrue();
+        assertThat(json.has("error")).isFalse();
+    }
+
+    @Test
+    void should_return_invalid_params_without_internal_details_when_params_have_wrong_types() {
+        McpServer server = new McpServer(List.of(new Calculator()));
+
+        ObjectNode params = OBJECT_MAPPER.createObjectNode();
+        params.putObject("protocolVersion");
+        ObjectNode request = OBJECT_MAPPER.createObjectNode();
+        request.put("jsonrpc", "2.0");
+        request.put("id", 1);
+        request.put("method", "initialize");
+        request.set("params", params);
+
+        McpErrorResponse response = (McpErrorResponse) server.handle(request);
+
+        assertThat(response.getError().getCode()).isEqualTo(-32602);
+        assertThat(response.getError().getMessage()).isEqualTo("Invalid params");
+    }
+
+    private static ObjectNode initialize(String protocolVersion) {
+        ObjectNode request = OBJECT_MAPPER.createObjectNode();
+        request.put("jsonrpc", "2.0");
+        request.put("id", 1);
+        request.put("method", "initialize");
+        request.putObject("params").put("protocolVersion", protocolVersion);
+        return request;
     }
 
     @Test
