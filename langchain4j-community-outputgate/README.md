@@ -1,8 +1,12 @@
 # LangChain4j Community Outputgate
 
-An output guardrail that checks structured (JSON) model output against an
-[outputgate](https://github.com/ravismash/outputgate) contract, and reprompts the model with
-the exact violations when the output fails.
+Guardrails that check structured (JSON) data against an
+[outputgate](https://github.com/ravismash/outputgate) contract:
+
+- `OutputgateOutputGuardrail` checks the model's output, and reprompts the model with the exact
+  violations when the output fails.
+- `OutputgateToolOutputGuardrail` checks a tool's result before the model sees it, and replaces a
+  failing result with an error result that lists the violations.
 
 JSON mode and structured outputs make the model return JSON of the right shape. They do not
 check what is in it: whether line values add up to the total, whether an ID matches its format,
@@ -71,3 +75,41 @@ user's text. All text parts of the message are used; images and other parts are 
 - `repromptMessage(verdict -> ...)`: write your own reprompt text.
 - `stripCodeFence(false)`: check the text exactly as returned. By default a Markdown code fence
   around the JSON is removed, and the unwrapped JSON is passed on as the response.
+
+## Checking tool results
+
+An agent trusts whatever its tools return. `OutputgateToolOutputGuardrail` runs the same gates on
+a tool's JSON result before it reaches the model:
+
+```java
+OutputgateToolOutputGuardrail guardrail = OutputgateToolOutputGuardrail.builder()
+        .contract("getSurvey", surveyContract) // for one tool, by name
+        // .contract(contract)                 // for every other tool
+        .build();
+
+Assistant assistant = AiServices.builder(Assistant.class)
+        .chatModel(chatModel)
+        .tools(new SurveyTools())
+        .toolOutputGuardrails(guardrail)
+        .build();
+```
+
+When a result fails, the model gets an error tool result in its place:
+
+```text
+The result of the tool getSurvey was withheld because it did not pass these checks:
+- total_responses: sum of options[*].count is 120 but total_responses is 130 (tolerance 0) (math)
+Do not use that result. Call the tool again if different arguments can help, or tell the user the data could not be verified.
+```
+
+Results of tools without a contract, and error results, are passed on unchecked.
+
+### Options
+
+- `fatalOnViolation(true)`: abort the AI service call with a `ToolOutputGuardrailException`
+  instead of sending the violations to the model.
+- `failureMessage((toolName, verdict) -> ...)`: write your own message. The default lists
+  violation messages, which can include values from the result; build the message from
+  `Violation.path()` and `Violation.gate()` only if the result must not reach the model at all.
+- `source(request -> ...)`: the source document for a grounded `ProvenanceGate`, for example
+  `SourceDocument.of(request.toolArguments())`.
