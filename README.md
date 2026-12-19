@@ -44,6 +44,7 @@ between releases. Pin your dependency versions and read the
   - [MongoDB chat memory store](chat-memory-stores/langchain4j-community-mongodb/README.md)
   - [Lucene content retriever](content-retrievers/langchain4j-community-lucene/README.md)
   - [Exa document loader](document-loaders/langchain4j-community-document-loader-exa/README.md)
+  - [Outputgate output guardrail](langchain4j-community-outputgate/README.md)
 
 ## Getting Started
 
