@@ -1,5 +1,8 @@
 package dev.langchain4j.community.web.search.brave;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
+
 import dev.langchain4j.http.client.HttpClient;
 import dev.langchain4j.http.client.HttpRequest;
 import dev.langchain4j.http.client.SuccessfulHttpResponse;
@@ -7,6 +10,7 @@ import dev.langchain4j.http.client.sse.ServerSentEventListener;
 import dev.langchain4j.http.client.sse.ServerSentEventParser;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +35,28 @@ final class BraveLoggingHttpClient implements HttpClient {
     public SuccessfulHttpResponse execute(HttpRequest request) {
         logRequest(request);
         SuccessfulHttpResponse response = delegate.execute(request);
+        logResponse(response);
+        return response;
+    }
+
+    @Override
+    public CompletableFuture<SuccessfulHttpResponse> executeAsync(HttpRequest request) {
+        return failOnThrow(() -> {
+            logRequest(request);
+            CompletableFuture<SuccessfulHttpResponse> httpFuture = delegate.executeAsync(request);
+            if (!logResponses) {
+                return httpFuture;
+            }
+            CompletableFuture<SuccessfulHttpResponse> result = httpFuture.thenApply(response -> {
+                logResponse(response);
+                return response;
+            });
+            propagateCancellation(result, httpFuture);
+            return result;
+        });
+    }
+
+    private void logResponse(SuccessfulHttpResponse response) {
         if (logResponses) {
             LOG.info(
                     "HTTP response:\n- status code: {}\n- headers: {}\n- body: {}",
@@ -38,7 +64,6 @@ final class BraveLoggingHttpClient implements HttpClient {
                     maskHeaders(response.headers()),
                     response.body());
         }
-        return response;
     }
 
     @Override

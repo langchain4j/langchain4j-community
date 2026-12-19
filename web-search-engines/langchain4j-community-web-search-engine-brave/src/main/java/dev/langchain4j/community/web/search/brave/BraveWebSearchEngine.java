@@ -1,5 +1,7 @@
 package dev.langchain4j.community.web.search.brave;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
 import static dev.langchain4j.internal.UriUtils.createUriSafely;
 import static dev.langchain4j.internal.Utils.copyIfNotNull;
 import static dev.langchain4j.internal.Utils.getOrDefault;
@@ -10,6 +12,8 @@ import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
 import static java.time.Duration.ofSeconds;
 import static java.util.stream.Collectors.toList;
 
+import dev.langchain4j.Experimental;
+import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.web.search.WebSearchEngine;
 import dev.langchain4j.web.search.WebSearchInformationResult;
 import dev.langchain4j.web.search.WebSearchOrganicResult;
@@ -21,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Represents Brave Search API as a {@code WebSearchEngine}.
@@ -64,11 +69,31 @@ public class BraveWebSearchEngine implements WebSearchEngine {
 
     @Override
     public WebSearchResults search(WebSearchRequest webSearchRequest) {
-        ensureNotNull(webSearchRequest, "webSearchRequest");
-
         BraveWebSearchRequest braveRequest = toBraveWebSearchRequest(webSearchRequest);
-        BraveWebSearchResponse response = braveClient.search(braveRequest);
+        return toWebSearchResults(braveRequest, braveClient.search(braveRequest));
+    }
 
+    /**
+     * Non-blocking counterpart of {@link #search(WebSearchRequest)}. Cancelling the returned future
+     * cancels the in-flight HTTP request on a best-effort basis.
+     * HTTP errors complete the future exceptionally with an {@link HttpException} as the cause.
+     * The synchronous method wraps that exception in a {@link RuntimeException}.
+     */
+    @Experimental
+    @Override
+    public CompletableFuture<WebSearchResults> searchAsync(WebSearchRequest webSearchRequest) {
+        return failOnThrow(() -> {
+            BraveWebSearchRequest braveRequest = toBraveWebSearchRequest(webSearchRequest);
+            CompletableFuture<BraveWebSearchResponse> searchFuture = braveClient.searchAsync(braveRequest);
+            CompletableFuture<WebSearchResults> result =
+                    searchFuture.thenApply(response -> toWebSearchResults(braveRequest, response));
+            propagateCancellation(result, searchFuture);
+            return result;
+        });
+    }
+
+    private static WebSearchResults toWebSearchResults(
+            BraveWebSearchRequest braveRequest, BraveWebSearchResponse response) {
         List<WebSearchOrganicResult> results = toWebSearchOrganicResults(response);
 
         Map<String, Object> searchMetadata = new HashMap<>();
@@ -83,6 +108,8 @@ public class BraveWebSearchEngine implements WebSearchEngine {
     }
 
     static BraveWebSearchRequest toBraveWebSearchRequest(WebSearchRequest webSearchRequest) {
+        ensureNotNull(webSearchRequest, "webSearchRequest");
+
         Integer count = null;
         if (webSearchRequest.maxResults() != null) {
             count = Math.min(Math.max(webSearchRequest.maxResults(), 1), MAX_COUNT);
