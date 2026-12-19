@@ -2,6 +2,7 @@ package dev.langchain4j.community.web.search.brave;
 
 import static dev.langchain4j.community.web.search.brave.BraveJsonUtils.fromJson;
 import static dev.langchain4j.http.client.HttpMethod.GET;
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotBlank;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
@@ -14,6 +15,7 @@ import dev.langchain4j.http.client.HttpRequest;
 import dev.langchain4j.http.client.SuccessfulHttpResponse;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 class BraveClient {
 
@@ -47,6 +49,27 @@ class BraveClient {
     }
 
     BraveWebSearchResponse search(BraveWebSearchRequest request) {
+        try {
+            return readResponse(httpClient.execute(toHttpRequest(request)));
+        } catch (HttpException e) {
+            throw new RuntimeException(
+                    "Brave Search API request failed with status code "
+                            + e.statusCode()
+                            + (e.statusCode() == 429 ? " (rate limit exceeded)" : "")
+                            + ": "
+                            + e.getMessage(),
+                    e);
+        }
+    }
+
+    CompletableFuture<BraveWebSearchResponse> searchAsync(BraveWebSearchRequest request) {
+        CompletableFuture<SuccessfulHttpResponse> httpFuture = httpClient.executeAsync(toHttpRequest(request));
+        CompletableFuture<BraveWebSearchResponse> result = httpFuture.thenApply(BraveClient::readResponse);
+        propagateCancellation(result, httpFuture);
+        return result;
+    }
+
+    private HttpRequest toHttpRequest(BraveWebSearchRequest request) {
         ensureNotBlank(request.getQuery(), "query");
 
         HttpRequest.Builder httpRequestBuilder = HttpRequest.builder()
@@ -76,27 +99,20 @@ class BraveClient {
             }
         });
 
-        try {
-            SuccessfulHttpResponse response = httpClient.execute(httpRequestBuilder.build());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw apiRequestException(response.statusCode(), response.body());
-            }
+        return httpRequestBuilder.build();
+    }
 
-            try {
-                return fromJson(response.body(), BraveWebSearchResponse.class);
-            } catch (RuntimeException e) {
-                throw new RuntimeException(
-                        "Brave Search API returned invalid JSON (status code " + response.statusCode() + "): "
-                                + response.body(),
-                        e);
-            }
-        } catch (HttpException e) {
+    private static BraveWebSearchResponse readResponse(SuccessfulHttpResponse response) {
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw apiRequestException(response.statusCode(), response.body());
+        }
+
+        try {
+            return fromJson(response.body(), BraveWebSearchResponse.class);
+        } catch (RuntimeException e) {
             throw new RuntimeException(
-                    "Brave Search API request failed with status code "
-                            + e.statusCode()
-                            + (e.statusCode() == 429 ? " (rate limit exceeded)" : "")
-                            + ": "
-                            + e.getMessage(),
+                    "Brave Search API returned invalid JSON (status code " + response.statusCode() + "): "
+                            + response.body(),
                     e);
         }
     }
