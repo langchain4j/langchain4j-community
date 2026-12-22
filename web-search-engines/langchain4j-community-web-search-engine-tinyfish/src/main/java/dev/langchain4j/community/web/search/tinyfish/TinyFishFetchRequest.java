@@ -9,10 +9,12 @@ class TinyFishFetchRequest {
 
     private final List<String> urls;
     private final String format;
+    private final long perUrlTimeoutMs;
 
-    TinyFishFetchRequest(List<String> urls, String format) {
+    TinyFishFetchRequest(List<String> urls, String format, long perUrlTimeoutMs) {
         this.urls = urls;
         this.format = format;
+        this.perUrlTimeoutMs = perUrlTimeoutMs;
     }
 
     public List<String> getUrls() {
@@ -21,5 +23,9 @@ class TinyFishFetchRequest {
 
     public String getFormat() {
         return format;
+    }
+
+    public long getPerUrlTimeoutMs() {
+        return perUrlTimeoutMs;
     }
 }

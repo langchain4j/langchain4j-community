@@ -41,7 +41,7 @@ class TinyFishClient {
         boolean logReq = logRequests != null && logRequests;
         boolean logRes = logResponses != null && logResponses;
 
-        // search answers in about a second; fetch renders pages in a browser, so it gets its own, longer timeout
+        // search answers in about a second; fetch may render pages in a browser, so it gets its own, longer timeout
         HttpClient searchClient =
                 builder.connectTimeout(searchTimeout).readTimeout(searchTimeout).build();
         HttpClient fetchClient =

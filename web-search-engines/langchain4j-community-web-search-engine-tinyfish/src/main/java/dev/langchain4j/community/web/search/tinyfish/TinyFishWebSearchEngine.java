@@ -1,5 +1,6 @@
 package dev.langchain4j.community.web.search.tinyfish;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
 import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.Utils.isNullOrBlank;
@@ -24,6 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Represents TinyFish Search as a {@code WebSearchEngine}.
@@ -47,9 +50,12 @@ import java.util.concurrent.CompletableFuture;
  * When {@link Builder#fetchContent(Boolean)} is {@code true}, the engine also reads every result page with
  * <a href="https://docs.tinyfish.ai/tinyfetch/api/fetch">TinyFish Fetch</a>, which renders pages in a real browser
  * when they need JavaScript, and puts the Markdown in {@link WebSearchOrganicResult#content()}.
- * A page that could not be read keeps {@code content} {@code null}.
+ * A page that could not be read keeps {@code content} {@code null}. If the whole Fetch call fails, the search
+ * results are still returned, without content, and the failure is logged.
  */
 public class TinyFishWebSearchEngine implements WebSearchEngine {
+
+    private static final Logger log = LoggerFactory.getLogger(TinyFishWebSearchEngine.class);
 
     private static final String DEFAULT_SEARCH_URL = "https://api.search.tinyfish.ai";
     private static final String DEFAULT_FETCH_URL = "https://api.fetch.tinyfish.ai";
@@ -60,6 +66,7 @@ public class TinyFishWebSearchEngine implements WebSearchEngine {
     private static final int MAX_RECENCY_MINUTES = 5_256_000;
     private static final int MAX_DOMAINS_LENGTH = 1000;
     private static final int MAX_FETCH_URLS = 10;
+    private static final long MAX_PER_URL_TIMEOUT_MS = 110_000;
     private static final Set<String> DOMAIN_TYPES = Set.of("web", "news", "research_paper");
 
     private final TinyFishClient client;
@@ -70,6 +77,7 @@ public class TinyFishWebSearchEngine implements WebSearchEngine {
     private final String afterDate;
     private final String beforeDate;
     private final boolean fetchContent;
+    private final long perUrlTimeoutMs;
 
     private TinyFishWebSearchEngine(Builder builder) {
         String apiKey = ensureNotBlank(builder.apiKey, "apiKey");
@@ -109,13 +117,16 @@ public class TinyFishWebSearchEngine implements WebSearchEngine {
         if (builder.fetchUrl != null) {
             ensureNotBlank(builder.fetchUrl, "fetchUrl");
         }
+        Duration fetchTimeout = getOrDefault(builder.fetchTimeout, DEFAULT_FETCH_TIMEOUT);
+        // half of the fetch timeout, so that one slow page does not cost the content of the others
+        this.perUrlTimeoutMs = Math.max(1, Math.min(fetchTimeout.toMillis() / 2, MAX_PER_URL_TIMEOUT_MS));
         this.client = new TinyFishClient(
                 builder.httpClientBuilder,
                 getOrDefault(builder.searchUrl, DEFAULT_SEARCH_URL),
                 getOrDefault(builder.fetchUrl, DEFAULT_FETCH_URL),
                 apiKey,
                 getOrDefault(builder.timeout, DEFAULT_TIMEOUT),
-                getOrDefault(builder.fetchTimeout, DEFAULT_FETCH_TIMEOUT),
+                fetchTimeout,
                 builder.logRequests,
                 builder.logResponses);
         this.domainType = builder.domainType;
@@ -149,7 +160,11 @@ public class TinyFishWebSearchEngine implements WebSearchEngine {
         Map<String, String> params = toQueryParams(webSearchRequest);
         List<Hit> hits = toHits(client.search(params), webSearchRequest.maxResults());
         if (fetchContent && !hits.isEmpty()) {
-            addContent(hits, client.fetch(toFetchRequest(hits)));
+            try {
+                addContent(hits, client.fetch(toFetchRequest(hits)));
+            } catch (RuntimeException e) {
+                logFetchFailure(e);
+            }
         }
         return toWebSearchResults(hits);
     }
@@ -160,27 +175,42 @@ public class TinyFishWebSearchEngine implements WebSearchEngine {
      */
     @Override
     public CompletableFuture<WebSearchResults> searchAsync(WebSearchRequest webSearchRequest) {
-        Map<String, String> params = toQueryParams(webSearchRequest);
-        Integer maxResults = webSearchRequest.maxResults();
-        CompletableFuture<TinyFishSearchResponse> searchFuture = client.searchAsync(params);
-        CompletableFuture<WebSearchResults> result;
-        if (fetchContent) {
-            result = searchFuture.thenCompose(response -> {
-                List<Hit> hits = toHits(response, maxResults);
-                if (hits.isEmpty()) {
-                    return CompletableFuture.completedFuture(toWebSearchResults(hits));
-                }
-                CompletableFuture<TinyFishFetchResponse> fetchFuture = client.fetchAsync(toFetchRequest(hits));
-                return fetchFuture.thenApply(fetched -> {
-                    addContent(hits, fetched);
-                    return toWebSearchResults(hits);
-                });
-            });
-        } else {
-            result = searchFuture.thenApply(response -> toWebSearchResults(toHits(response, maxResults)));
-        }
-        propagateCancellation(result, searchFuture);
-        return result;
+        return failOnThrow(() -> {
+            Map<String, String> params = toQueryParams(webSearchRequest);
+            Integer maxResults = webSearchRequest.maxResults();
+            CompletableFuture<TinyFishSearchResponse> searchFuture = client.searchAsync(params);
+            CompletableFuture<WebSearchResults> result = new CompletableFuture<>();
+            propagateCancellation(result, searchFuture);
+            searchFuture
+                    .thenCompose(response -> {
+                        List<Hit> hits = toHits(response, maxResults);
+                        if (!fetchContent || hits.isEmpty()) {
+                            return CompletableFuture.completedFuture(toWebSearchResults(hits));
+                        }
+                        CompletableFuture<TinyFishFetchResponse> fetchFuture = client.fetchAsync(toFetchRequest(hits));
+                        propagateCancellation(result, fetchFuture);
+                        return fetchFuture.handle((fetched, error) -> {
+                            if (error == null) {
+                                addContent(hits, fetched);
+                            } else if (!result.isCancelled()) {
+                                logFetchFailure(error);
+                            }
+                            return toWebSearchResults(hits);
+                        });
+                    })
+                    .whenComplete((results, error) -> {
+                        if (error == null) {
+                            result.complete(results);
+                        } else {
+                            result.completeExceptionally(error);
+                        }
+                    });
+            return result;
+        });
+    }
+
+    private static void logFetchFailure(Throwable error) {
+        log.warn("TinyFish Fetch failed, returning the search results without page content", error);
     }
 
     private Map<String, String> toQueryParams(WebSearchRequest webSearchRequest) {
@@ -239,7 +269,7 @@ public class TinyFishWebSearchEngine implements WebSearchEngine {
         return hits;
     }
 
-    private static TinyFishFetchRequest toFetchRequest(List<Hit> hits) {
+    private TinyFishFetchRequest toFetchRequest(List<Hit> hits) {
         List<String> urls = new ArrayList<>();
         for (Hit hit : hits) {
             String url = hit.url.toString();
@@ -247,7 +277,7 @@ public class TinyFishWebSearchEngine implements WebSearchEngine {
                 urls.add(url);
             }
         }
-        return new TinyFishFetchRequest(urls, "markdown");
+        return new TinyFishFetchRequest(urls, "markdown", perUrlTimeoutMs);
     }
 
     private static void addContent(List<Hit> hits, TinyFishFetchResponse response) {
@@ -405,7 +435,8 @@ public class TinyFishWebSearchEngine implements WebSearchEngine {
 
         /**
          * @param fetchTimeout read timeout for reading the result pages when {@link #fetchContent(Boolean)} is on,
-         *                     defaults to 120 seconds, since pages that need JavaScript are rendered in a browser
+         *                     defaults to 120 seconds, since pages that need JavaScript are rendered in a browser.
+         *                     Each page gets half of it, so one slow page does not hold up the others.
          * @return {@link Builder}
          */
         public Builder fetchTimeout(Duration fetchTimeout) {

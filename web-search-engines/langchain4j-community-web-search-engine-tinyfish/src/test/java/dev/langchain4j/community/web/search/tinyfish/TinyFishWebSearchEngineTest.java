@@ -24,8 +24,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,6 +66,7 @@ class TinyFishWebSearchEngineTest {
     private HttpServer server;
     private volatile int searchStatus = 200;
     private volatile String searchBody = SEARCH_RESPONSE;
+    private volatile int fetchStatus = 200;
     private final AtomicReference<String> searchMethod = new AtomicReference<>();
     private final AtomicReference<String> searchApiKey = new AtomicReference<>();
     private final AtomicReference<String> searchClientName = new AtomicReference<>();
@@ -88,7 +91,7 @@ class TinyFishWebSearchEngineTest {
             fetchApiKey.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
             fetchClientName.set(exchange.getRequestHeaders().getFirst("X-TF-Client-Name"));
             fetchBody.set(new String(exchange.getRequestBody().readAllBytes(), UTF_8));
-            respond(exchange, 200, FETCH_RESPONSE);
+            respond(exchange, fetchStatus, FETCH_RESPONSE);
         });
         server.start();
     }
@@ -329,13 +332,27 @@ class TinyFishWebSearchEngineTest {
         assertThat(fetchBody.get())
                 .isEqualTo("{\"urls\":[\"https://docs.langchain4j.dev/intro/\","
                         + "\"https://www.infoq.com/news/langchain4j\",\"https://arxiv.org/abs/2601.00001\"],"
-                        + "\"format\":\"markdown\"}");
+                        + "\"format\":\"markdown\",\"per_url_timeout_ms\":60000}");
 
         List<WebSearchOrganicResult> results = webSearchResults.results();
         assertThat(results.get(0).content()).isEqualTo("# Introduction\nLangChain4j is a Java library.");
         // reported in errors[] or missing from the response: no content
         assertThat(results.get(1).content()).isNull();
         assertThat(results.get(2).content()).isNull();
+    }
+
+    @Test
+    void should_return_results_without_content_when_fetch_fails() throws Exception {
+        fetchStatus = 503;
+        TinyFishWebSearchEngine engine = engineBuilder().fetchContent(true).build();
+        WebSearchRequest request = WebSearchRequest.from("What is LangChain4j?");
+
+        WebSearchResults blocking = engine.search(request);
+        WebSearchResults async = engine.searchAsync(request).get(5, SECONDS);
+
+        assertThat(fetchCalls.get()).isEqualTo(2);
+        assertThat(blocking.results()).hasSize(3).allMatch(result -> result.content() == null);
+        assertThat(async.results()).isEqualTo(blocking.results());
     }
 
     @Test
@@ -380,8 +397,41 @@ class TinyFishWebSearchEngineTest {
     }
 
     @Test
+    void searchAsync_should_not_throw_on_an_invalid_request() {
+        WebSearchRequest request =
+                WebSearchRequest.builder().searchTerms("q").startPage(99).build();
+
+        assertThat(engineBuilder().build().searchAsync(request))
+                .failsWithin(5, SECONDS)
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void searchAsync_should_fail_on_http_error() {
+        searchStatus = 401;
+
+        assertThat(engineBuilder().build().searchAsync(WebSearchRequest.from("q")))
+                .failsWithin(5, SECONDS)
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(HttpException.class);
+    }
+
+    @Test
     @Timeout(20)
-    void searchAsync_cancellation_aborts_the_in_flight_http_call() throws Exception {
+    void searchAsync_cancellation_aborts_the_in_flight_search_call() throws Exception {
+        assertCancellationAbortsTheCall(silentUrl -> engineBuilder().searchUrl(silentUrl));
+    }
+
+    @Test
+    @Timeout(20)
+    void searchAsync_cancellation_aborts_the_in_flight_fetch_call() throws Exception {
+        assertCancellationAbortsTheCall(
+                silentUrl -> engineBuilder().fetchContent(true).fetchUrl(silentUrl));
+    }
+
+    private static void assertCancellationAbortsTheCall(Function<String, TinyFishWebSearchEngine.Builder> builder)
+            throws Exception {
         try (ServerSocket silentServer = new ServerSocket(0)) {
             CountDownLatch accepted = new CountDownLatch(1);
             CompletableFuture<Boolean> clientDisconnected = new CompletableFuture<>();
@@ -402,9 +452,7 @@ class TinyFishWebSearchEngineTest {
             serverThread.setDaemon(true);
             serverThread.start();
 
-            TinyFishWebSearchEngine engine = TinyFishWebSearchEngine.builder()
-                    .apiKey("test-key")
-                    .searchUrl("http://localhost:" + silentServer.getLocalPort() + "/")
+            TinyFishWebSearchEngine engine = builder.apply("http://localhost:" + silentServer.getLocalPort() + "/")
                     .build();
 
             CompletableFuture<WebSearchResults> future =
