@@ -13,7 +13,7 @@
     <description>ClickHouse embedding store for LangChain4j</description>
 
     <properties>
-        <clickhouse.version>0.10.0</clickhouse.version>
+        <clickhouse.version>0.11.3</clickhouse.version>
         <clickhouse-jdbc.version>0.10.0</clickhouse-jdbc.version>
     </properties>
 
@@ -23,7 +23,7 @@
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
-                <version>3.20.0</version>
+                <version>3.22.0</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
