@@ -123,6 +123,25 @@ class LanceDbEmbeddingStoreIT extends EmbeddingStoreWithFilteringIT {
         }
     }
 
+    @Test
+    void should_keep_non_ascii_id_and_text() {
+        LanceNamespace namespace =
+                LanceNamespace.connect("dir", Map.of("root", tempDir.toString()), new RootAllocator());
+        LanceDbEmbeddingStore store = new LanceDbEmbeddingStore(namespace, "test-utf-8-" + System.nanoTime(), 2);
+        Embedding embedding = Embedding.from(new float[] {1f, 0f});
+        TextSegment segment = TextSegment.from("Café crème, 你好世界", Metadata.from("name", "é"));
+
+        store.addAll(List.of("id-é"), List.of(embedding), List.of(segment));
+
+        List<EmbeddingMatch<TextSegment>> matches = store.search(EmbeddingSearchRequest.builder()
+                        .queryEmbedding(embedding)
+                        .build())
+                .matches();
+        assertThat(matches).hasSize(1);
+        assertThat(matches.get(0).embeddingId()).isEqualTo("id-é");
+        assertThat(matches.get(0).embedded()).isEqualTo(segment);
+    }
+
     private static List<String> queryIds(LanceNamespace namespace, String tableName, String filter) throws Exception {
         QueryTableRequest query = new QueryTableRequest();
         query.setId(List.of(tableName));

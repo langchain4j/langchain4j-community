@@ -20,6 +20,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -299,7 +300,7 @@ public class LanceDbEmbeddingStore implements EmbeddingStore<TextSegment> {
             root.setRowCount(rowCount);
 
             for (int i = 0; i < rowCount; i++) {
-                idVector.setSafe(i, ids.get(i).getBytes());
+                idVector.setSafe(i, ids.get(i).getBytes(StandardCharsets.UTF_8));
 
                 vectorVector.setNotNull(i);
                 float[] vector = embeddings.get(i).vector();
@@ -309,7 +310,7 @@ public class LanceDbEmbeddingStore implements EmbeddingStore<TextSegment> {
 
                 if (i < textSegments.size() && textSegments.get(i) != null) {
                     TextSegment segment = textSegments.get(i);
-                    textVector.setSafe(i, segment.text().getBytes());
+                    textVector.setSafe(i, segment.text().getBytes(StandardCharsets.UTF_8));
                     byte[] metaBytes = serializeMetadata(segment);
                     if (metaBytes != null) {
                         metadataVector.setSafe(i, metaBytes);
@@ -375,7 +376,7 @@ public class LanceDbEmbeddingStore implements EmbeddingStore<TextSegment> {
                 }
 
                 for (int row = 0; row < root.getRowCount(); row++) {
-                    String id = new String(idVector.get(row));
+                    String id = new String(idVector.get(row), StandardCharsets.UTF_8);
 
                     float[] embedding = new float[dimension];
                     for (int j = 0; j < dimension; j++) {
@@ -384,7 +385,7 @@ public class LanceDbEmbeddingStore implements EmbeddingStore<TextSegment> {
 
                     TextSegment textSegment = null;
                     if (!textVector.isNull(row)) {
-                        String text = new String(textVector.get(row));
+                        String text = new String(textVector.get(row), StandardCharsets.UTF_8);
                         byte[] metaBytes = metadataVector.isNull(row) ? null : metadataVector.get(row);
                         textSegment = deserializeTextSegment(text, metaBytes);
                     }
@@ -438,7 +439,7 @@ public class LanceDbEmbeddingStore implements EmbeddingStore<TextSegment> {
     }
 
     private TextSegment fallbackDeserializeTextSegment(String text, byte[] metaBytes) {
-        String metaStr = new String(metaBytes);
+        String metaStr = new String(metaBytes, StandardCharsets.UTF_8);
         Map<String, Object> map = new HashMap<>();
         for (String entry : metaStr.split("\0")) {
             int eq = entry.indexOf('=');
