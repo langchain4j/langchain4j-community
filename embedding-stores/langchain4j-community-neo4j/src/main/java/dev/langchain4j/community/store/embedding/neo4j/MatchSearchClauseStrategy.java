@@ -49,8 +49,7 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
             }
         }
 
-        String gqlQuery = String.format(
-                """
+        String gqlQuery = String.format("""
                 CYPHER 25
                 MATCH (node)
                 SEARCH node IN (
@@ -59,12 +58,14 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
                    %s
                    LIMIT $maxResults
                 ) SCORE AS score
+                WITH node, score WHERE score >= $minScore
+                WITH node, score
                 %s
-                """,
-                store.getIndexName(), filterClause, store.getRetrievalQuery());
+                """, store.getIndexName(), filterClause, store.getRetrievalQuery());
 
         Map<String, Object> params = new HashMap<>();
         params.put("embeddingValue", embeddingValue);
+        params.put("minScore", request.minScore());
         params.put("maxResults", request.maxResults());
 
         return store.getEmbeddingSearchResult(session, gqlQuery, params);
