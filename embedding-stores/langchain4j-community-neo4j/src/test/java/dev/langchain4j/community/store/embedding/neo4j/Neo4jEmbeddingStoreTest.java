@@ -22,6 +22,7 @@ import dev.langchain4j.store.embedding.filter.comparison.IsNotEqualTo;
 import dev.langchain4j.store.embedding.filter.logical.And;
 import dev.langchain4j.store.embedding.filter.logical.Not;
 import dev.langchain4j.store.embedding.filter.logical.Or;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 class Neo4jEmbeddingStoreTest extends Neo4jEmbeddingStoreBaseTest {
+
+    private static final Duration ASYNC_TIMEOUT = Duration.ofSeconds(30);
 
     @Test
     void should_add_embedding_and_check_entity_creation() {
@@ -466,5 +469,65 @@ class Neo4jEmbeddingStoreTest extends Neo4jEmbeddingStoreBaseTest {
         final EmbeddingSearchResult<TextSegment> searchWithoutFilter = embeddingStore.search(requestWithoutFilter);
         final List<EmbeddingMatch<TextSegment>> matchesWithoutFilter = searchWithoutFilter.matches();
         assertThat(matchesWithoutFilter).hasSize(5);
+    }
+
+    @Test
+    void searchAsync_should_return_the_same_matches_as_search() {
+        addAnimalAndFinanceSegments();
+
+        assertThat(assertAsyncSearchMatchesSearch(request("cat").build())).hasSize(2);
+    }
+
+    @Test
+    void searchAsync_should_apply_min_score_and_filter() {
+        addAnimalAndFinanceSegments();
+
+        assertThat(assertAsyncSearchMatchesSearch(request("cat").minScore(0.9).build()))
+                .extracting(match -> match.embedded().text())
+                .containsExactly("cat");
+        assertThat(assertAsyncSearchMatchesSearch(request("cat")
+                        .filter(new IsEqualTo("category", "finance"))
+                        .build()))
+                .extracting(match -> match.embedded().text())
+                .containsExactly("quarterly financial report");
+    }
+
+    @Test
+    void searchAsync_should_fail_the_future_when_the_retrieval_query_returns_unexpected_columns() {
+        embeddingStore = Neo4jEmbeddingStore.builder()
+                .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                .dimension(384)
+                .label(LABEL_TO_SANITIZE)
+                .retrievalQuery("RETURN properties(node) AS metadata, score, 1 AS unexpected")
+                .build();
+
+        assertThat(embeddingStore.searchAsync(request("cat").build()))
+                .failsWithin(ASYNC_TIMEOUT)
+                .withThrowableThat()
+                .havingCause()
+                .withMessageContaining(COLUMNS_NOT_ALLOWED_ERR)
+                .withMessageContaining("unexpected");
+    }
+
+    private void addAnimalAndFinanceSegments() {
+        List<TextSegment> segments = List.of(
+                TextSegment.from("cat", Metadata.from("category", "animal")),
+                TextSegment.from("quarterly financial report", Metadata.from("category", "finance")));
+        embeddingStore.addAll(embeddingModel.embedAll(segments).content(), segments);
+    }
+
+    private EmbeddingSearchRequest.EmbeddingSearchRequestBuilder request(String query) {
+        return EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed(query).content())
+                .maxResults(10);
+    }
+
+    private List<EmbeddingMatch<TextSegment>> assertAsyncSearchMatchesSearch(EmbeddingSearchRequest request) {
+        List<EmbeddingMatch<TextSegment>> matches =
+                embeddingStore.search(request).matches();
+        assertThat(embeddingStore.searchAsync(request))
+                .succeedsWithin(ASYNC_TIMEOUT)
+                .satisfies(result -> assertThat(result.matches()).isEqualTo(matches));
+        return matches;
     }
 }

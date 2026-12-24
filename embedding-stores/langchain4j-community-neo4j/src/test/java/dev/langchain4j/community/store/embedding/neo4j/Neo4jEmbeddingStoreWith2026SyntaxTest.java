@@ -10,6 +10,7 @@ import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingSearchResult;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.filter.Filter;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -105,5 +106,9 @@ class Neo4jEmbeddingStoreWith2026SyntaxTest extends Neo4jEmbeddingStoreBaseTest 
         EmbeddingSearchResult<TextSegment> result = gqlStore.search(request);
         assertThat(result.matches()).hasSize(1);
         assertThat(result.matches().get(0).embedded().text()).isEqualTo("Apple Pie");
+
+        assertThat(gqlStore.searchAsync(request))
+                .succeedsWithin(Duration.ofSeconds(30))
+                .satisfies(asyncResult -> assertThat(asyncResult.matches()).isEqualTo(result.matches()));
     }
 }
