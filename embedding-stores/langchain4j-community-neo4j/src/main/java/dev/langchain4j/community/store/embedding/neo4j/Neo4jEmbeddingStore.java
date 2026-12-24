@@ -15,6 +15,7 @@ import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtil
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.getRowsBatched;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.sanitizeOrThrows;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.toEmbeddingMatch;
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
 import static dev.langchain4j.internal.Utils.copy;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.Utils.isNullOrEmpty;
@@ -29,6 +30,7 @@ import static org.neo4j.cypherdsl.core.Cypher.node;
 import static org.neo4j.cypherdsl.core.Cypher.parameter;
 import static org.neo4j.cypherdsl.core.Cypher.unwind;
 
+import dev.langchain4j.Experimental;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
@@ -44,6 +46,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.neo4j.cypherdsl.core.Node;
@@ -53,12 +58,14 @@ import org.neo4j.cypherdsl.core.renderer.Renderer;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
+import org.neo4j.driver.Query;
 import org.neo4j.driver.Record;
 import org.neo4j.driver.Result;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.SessionConfig;
 import org.neo4j.driver.Value;
 import org.neo4j.driver.Values;
+import org.neo4j.driver.async.AsyncSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -405,16 +412,45 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Runs on an {@link AsyncSession}, so no thread is blocked while the search is running. The returned future
+     * completes on a thread of the Neo4j driver, where blocking driver calls are not allowed: continue with
+     * {@code thenApplyAsync} or similar to make them.
+     * <p>
+     * Cancelling the returned future does not abort a query that is already running, since the driver has no way to
+     * do it: its result is ignored, and the session is closed when it ends.
+     */
+    @Experimental
+    @Override
+    public CompletableFuture<EmbeddingSearchResult<TextSegment>> searchAsync(EmbeddingSearchRequest request) {
+        return failOnThrow(() -> {
+            Value embeddingValue = Values.value(request.queryEmbedding().vector());
+            AsyncSession session = this.driver.session(AsyncSession.class, this.config);
+            CompletableFuture<EmbeddingSearchResult<TextSegment>> search = failOnThrow(() -> searchStrategy
+                    .searchAsync(this, request, embeddingValue, session)
+                    .toCompletableFuture());
+            return closeAfter(search, session);
+        });
+    }
+
     /*
     Package-private methods
     */
 
-    EmbeddingSearchResult<TextSegment> getEmbeddingSearchResult(
-            Session session, String query, Map<String, Object> params) {
+    EmbeddingSearchResult<TextSegment> getEmbeddingSearchResult(Session session, Query query) {
         List<EmbeddingMatch<TextSegment>> matches =
-                session.executeRead(tx -> tx.run(query, params).list(item -> toEmbeddingMatch(this, item)));
+                session.executeRead(tx -> tx.run(query).list(item -> toEmbeddingMatch(this, item)));
 
         return new EmbeddingSearchResult<>(matches);
+    }
+
+    CompletionStage<EmbeddingSearchResult<TextSegment>> getEmbeddingSearchResultAsync(
+            AsyncSession session, Query query) {
+        return session.executeReadAsync(tx -> tx.runAsync(query)
+                        .thenCompose(cursor -> cursor.listAsync(item -> toEmbeddingMatch(this, item))))
+                .thenApply(EmbeddingSearchResult::new);
     }
 
     /**
@@ -434,7 +470,20 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
     }
 
     void validateColumns(Session session, String cypherQuery) {
-        Set<String> columns = getColumnNames(session, cypherQuery);
+        validateColumns(session.run("EXPLAIN " + cypherQuery).keys());
+    }
+
+    CompletionStage<Void> validateColumnsAsync(AsyncSession session, String cypherQuery) {
+        return session.runAsync("EXPLAIN " + cypherQuery)
+                .thenCompose(cursor -> cursor.consumeAsync().thenAccept(ignored -> validateColumns(cursor.keys())));
+    }
+
+    /*
+    Private methods
+    */
+
+    private void validateColumns(List<String> keys) {
+        Set<String> columns = getColumnNames(keys);
         Set<Object> allowedColumn = Set.of(textProperty, embeddingProperty, idProperty, SCORE, METADATA);
 
         if (!allowedColumn.containsAll(columns) || columns.size() > allowedColumn.size()) {
@@ -442,13 +491,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         }
     }
 
-    /*
-    Private methods
-    */
-
-    private Set<String> getColumnNames(Session session, String query) {
-        // retrieve column names
-        List<String> keys = session.run("EXPLAIN " + query).keys();
+    private static Set<String> getColumnNames(List<String> keys) {
         // when there are multiple variables with the same name, e.g. within a "UNION ALL" Neo4j adds a suffix
         // "@<number>" to distinguish them,
         //  so to check the correctness of the output parameters we must first remove this suffix from the column names
@@ -616,6 +659,19 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
 
     private Session session() {
         return this.driver.session(this.config);
+    }
+
+    /**
+     * Closes the session when the search ends, however it ends. Like in a try-with-resources block, a failure of the
+     * search takes precedence over a failure to close the session.
+     */
+    private static <T> CompletableFuture<T> closeAfter(CompletableFuture<T> search, AsyncSession session) {
+        return search.handle((result, error) -> session.closeAsync())
+                .thenCompose(Function.identity())
+                .handle((ignored, closeError) -> closeError == null || search.isCompletedExceptionally()
+                        ? search
+                        : CompletableFuture.<T>failedFuture(closeError))
+                .thenCompose(Function.identity());
     }
 
     public static class Builder {
