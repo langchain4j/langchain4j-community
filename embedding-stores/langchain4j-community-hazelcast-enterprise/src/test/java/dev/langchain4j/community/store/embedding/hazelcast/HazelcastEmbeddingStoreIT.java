@@ -15,9 +15,11 @@ import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.exception.UnsupportedFeatureException;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2QuantizedEmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingStoreIT;
 import dev.langchain4j.store.embedding.filter.Filter;
+import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -111,6 +113,22 @@ class HazelcastEmbeddingStoreIT extends EmbeddingStoreIT {
     void removeAll_filter_throws_unsupported() {
         assertThatThrownBy(() -> embeddingStore.removeAll((Filter) null))
                 .isInstanceOf(UnsupportedFeatureException.class);
+    }
+
+    @Test
+    void searchAsync_should_return_the_same_matches_as_search() {
+        embeddingStore.add(embeddingModel.embed("hello").content(), TextSegment.from("hello"));
+        embeddingStore.add(embeddingModel.embed("goodbye").content(), TextSegment.from("goodbye"));
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("hello").content())
+                .maxResults(2)
+                .build();
+
+        assertThat(embeddingStore.searchAsync(request))
+                .succeedsWithin(Duration.ofSeconds(10))
+                .satisfies(result -> assertThat(result.matches())
+                        .hasSize(2)
+                        .isEqualTo(embeddingStore.search(request).matches()));
     }
 
     @Test

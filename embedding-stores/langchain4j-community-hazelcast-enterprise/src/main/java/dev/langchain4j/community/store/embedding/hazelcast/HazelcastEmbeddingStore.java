@@ -1,5 +1,8 @@
 package dev.langchain4j.community.store.embedding.hazelcast;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
+import static dev.langchain4j.internal.Exceptions.unwrapCompletionException;
 import static dev.langchain4j.internal.Utils.isNullOrBlank;
 import static dev.langchain4j.internal.Utils.isNullOrEmpty;
 import static dev.langchain4j.internal.Utils.randomUUID;
@@ -17,6 +20,7 @@ import com.hazelcast.vector.SearchResults;
 import com.hazelcast.vector.VectorCollection;
 import com.hazelcast.vector.VectorDocument;
 import com.hazelcast.vector.VectorValues;
+import dev.langchain4j.Experimental;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.exception.UnsupportedFeatureException;
@@ -207,6 +211,46 @@ public class HazelcastEmbeddingStore implements EmbeddingStore<TextSegment> {
     public EmbeddingSearchResult<TextSegment> search(EmbeddingSearchRequest request) {
         ensureNotNull(request, "request");
 
+        SearchResults<String, TextSegmentDocument> results;
+        try {
+            results = searchCollection(request).join();
+        } catch (Exception e) {
+            throw searchFailed(e);
+        }
+        return toSearchResult(results, request);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Backed by {@link VectorCollection#searchAsync}, so no thread is blocked while the search is running.
+     * Cancelling the returned future cancels the future of the underlying search.
+     */
+    @Experimental
+    @Override
+    public CompletableFuture<EmbeddingSearchResult<TextSegment>> searchAsync(EmbeddingSearchRequest request) {
+        return failOnThrow(() -> {
+            ensureNotNull(request, "request");
+
+            CompletableFuture<SearchResults<String, TextSegmentDocument>> search =
+                    failOnThrow(() -> searchCollection(request));
+            CompletableFuture<EmbeddingSearchResult<TextSegment>> result = search.handle((results, error) -> {
+                if (error != null) {
+                    throw searchFailed(unwrapCompletionException(error));
+                }
+                return toSearchResult(results, request);
+            });
+            propagateCancellation(result, search);
+            return result;
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    private CompletableFuture<SearchResults<String, TextSegmentDocument>> searchCollection(
+            EmbeddingSearchRequest request) {
         if (request.filter() != null) {
             log.warning("HazelcastEmbeddingStore: EmbeddingSearchRequest.filter() is not supported "
                     + "server-side by Hazelcast VectorCollection. The filter will be applied "
@@ -219,16 +263,17 @@ public class HazelcastEmbeddingStore implements EmbeddingStore<TextSegment> {
                 .includeVectors()
                 .build();
 
-        SearchResults<String, TextSegmentDocument> results;
-        try {
-            results = collection
-                    .searchAsync(VectorValues.of(request.queryEmbedding().vector()), options)
-                    .toCompletableFuture()
-                    .join();
-        } catch (Exception e) {
-            throw new RuntimeException("Hazelcast vector search failed", e);
-        }
+        return collection
+                .searchAsync(VectorValues.of(request.queryEmbedding().vector()), options)
+                .toCompletableFuture();
+    }
 
+    private static RuntimeException searchFailed(Throwable cause) {
+        return new RuntimeException("Hazelcast vector search failed", cause);
+    }
+
+    private static EmbeddingSearchResult<TextSegment> toSearchResult(
+            SearchResults<String, TextSegmentDocument> results, EmbeddingSearchRequest request) {
         double minScore = request.minScore();
         Filter filter = request.filter();
 
@@ -264,10 +309,6 @@ public class HazelcastEmbeddingStore implements EmbeddingStore<TextSegment> {
 
         return new EmbeddingSearchResult<>(matches);
     }
-
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
 
     private VectorDocument<TextSegmentDocument> toDocument(Embedding embedding, TextSegment segment) {
         return VectorDocument.of(TextSegmentDocument.from(segment), VectorValues.of(embedding.vector()));
