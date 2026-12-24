@@ -537,13 +537,35 @@ class OciGenAiStreamingChatModelTest {
         }
     }
 
+    @Test
+    void doChatShouldKeepNonAsciiText() throws Exception {
+        var handler = new TestStreamingChatResponseHandler();
+        var streamedData = """
+                data: {"index":0,"message":{"role":"ASSISTANT","content":[{"type":"TEXT","text":"Café, 你好"}]}}
+                data: {"finishReason":"stop"}
+                """;
+
+        try (var model = modelWithAsyncResponse(ociResponse(streamedData))) {
+            model.doChat(chatRequest(), handler);
+
+            assertTrue(handler.completed.await(WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        }
+
+        assertNull(handler.error.get());
+        assertThat(handler.partialResponses, contains("Café, 你好"));
+    }
+
     private static ChatRequest chatRequest() {
         return ChatRequest.builder().messages(UserMessage.from("Hello")).build();
     }
 
     private static com.oracle.bmc.generativeaiinference.responses.ChatResponse ociResponse() {
+        return ociResponse(STREAMED_DATA);
+    }
+
+    private static com.oracle.bmc.generativeaiinference.responses.ChatResponse ociResponse(String streamedData) {
         return com.oracle.bmc.generativeaiinference.responses.ChatResponse.builder()
-                .eventStream(new ByteArrayInputStream(STREAMED_DATA.getBytes(UTF_8)))
+                .eventStream(new ByteArrayInputStream(streamedData.getBytes(UTF_8)))
                 .build();
     }
 

@@ -10,6 +10,7 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
@@ -94,7 +95,7 @@ public class OciGenAiStreamingChatModel extends BaseGenericChatModel<OciGenAiStr
             com.oracle.bmc.generativeaiinference.responses.ChatResponse response,
             String modelName,
             StreamingChatResponseHandler handler) {
-        try (var isr = new InputStreamReader(response.getEventStream());
+        try (var isr = new InputStreamReader(response.getEventStream(), StandardCharsets.UTF_8);
                 var reader = new BufferedReader(isr)) {
             String line;
             var streamingResponseBuilder = new GenericStreamingResponseBuilder(modelName, handler);

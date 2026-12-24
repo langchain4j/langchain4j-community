@@ -323,6 +323,23 @@ class OciGenAiCohereStreamingChatModelTest {
         }
     }
 
+    @Test
+    void doChatShouldKeepNonAsciiText() throws Exception {
+        var handler = new TestStreamingChatResponseHandler();
+        var streamedData = """
+                data: {"apiFormat":"COHERE","text":"Café, 你好"}
+                """;
+
+        try (var model = modelWithAsyncResponse(ociResponse(streamedData))) {
+            model.doChat(chatRequest(), handler);
+
+            assertTrue(handler.completed.await(WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        }
+
+        assertNull(handler.error.get());
+        assertThat(handler.partialResponses, contains("Café, 你好"));
+    }
+
     private static ChatRequest chatRequest() {
         return ChatRequest.builder().messages(UserMessage.from("Hello")).build();
     }
