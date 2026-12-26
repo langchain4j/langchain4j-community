@@ -1,5 +1,7 @@
 package dev.langchain4j.community.model.xinference.client;
 
+import dev.langchain4j.community.model.xinference.client.audio.SpeechRequest;
+import dev.langchain4j.community.model.xinference.client.audio.TranscriptionResponse;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionRequest;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionResponse;
 import dev.langchain4j.community.model.xinference.client.completion.CompletionRequest;
@@ -11,6 +13,7 @@ import dev.langchain4j.community.model.xinference.client.image.ImageResponse;
 import dev.langchain4j.community.model.xinference.client.rerank.RerankRequest;
 import dev.langchain4j.community.model.xinference.client.rerank.RerankResponse;
 import okhttp3.RequestBody;
+import okhttp3.ResponseBody;
 import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.Headers;
@@ -45,4 +48,11 @@ public interface XinferenceApi {
 
     @POST("v1/images/ocr")
     Call<String> ocr(@Body RequestBody request);
+
+    @POST("v1/audio/transcriptions")
+    Call<TranscriptionResponse> transcriptions(@Body RequestBody request);
+
+    @POST("v1/audio/speech")
+    @Headers("Content-Type: application/json")
+    Call<ResponseBody> speech(@Body SpeechRequest request);
 }
