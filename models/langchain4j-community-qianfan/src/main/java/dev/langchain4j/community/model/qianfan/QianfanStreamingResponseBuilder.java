@@ -14,6 +14,8 @@ import dev.langchain4j.internal.Utils;
 import dev.langchain4j.model.TokenCountEstimator;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.ChatResponseMetadata;
+import dev.langchain4j.model.chat.response.CompleteToolCall;
+import dev.langchain4j.model.chat.response.PartialToolCall;
 import dev.langchain4j.model.output.Response;
 import dev.langchain4j.model.output.TokenUsage;
 import java.util.List;
@@ -31,6 +33,7 @@ public class QianfanStreamingResponseBuilder {
 
     private final StringBuffer toolNameBuilder = new StringBuffer();
     private final StringBuffer toolArgumentsBuilder = new StringBuffer();
+    private volatile boolean completeToolCallEmitted;
 
     private final Map<Integer, ToolExecutionRequestBuilder> indexToToolExecutionRequestBuilder =
             new ConcurrentHashMap<>();
@@ -50,10 +53,15 @@ public class QianfanStreamingResponseBuilder {
         this.inputTokenCount = inputTokenCount;
     }
 
-    public void append(ChatCompletionResponse partialResponse) {
+    /**
+     * Appends a streaming chunk and returns the {@link PartialToolCall} carried by this chunk,
+     * or {@code null} if the chunk contains no (new) tool call arguments.
+     * Qianfan streams a single function call without an id or index, so the index is always 0.
+     */
+    public PartialToolCall append(ChatCompletionResponse partialResponse) {
 
         if (partialResponse == null) {
-            return;
+            return null;
         }
 
         String finishReason = partialResponse.getFinishReason();
@@ -87,7 +95,33 @@ public class QianfanStreamingResponseBuilder {
             if (functionCall.getArguments() != null) {
                 toolArgumentsBuilder.append(functionCall.getArguments());
             }
+
+            String partialArguments = functionCall.getArguments();
+            String toolCallName = toolNameBuilder.toString();
+            if (!Utils.isNullOrEmpty(partialArguments) && !Utils.isNullOrBlank(toolCallName)) {
+                return PartialToolCall.builder()
+                        .index(0)
+                        .name(toolCallName)
+                        .partialArguments(partialArguments)
+                        .build();
+            }
         }
+
+        return null;
+    }
+
+    public CompleteToolCall buildCompleteToolCall() {
+        String toolName = toolNameBuilder.toString();
+        if (completeToolCallEmitted || Utils.isNullOrBlank(toolName)) {
+            return null;
+        }
+        completeToolCallEmitted = true;
+        return new CompleteToolCall(
+                0,
+                ToolExecutionRequest.builder()
+                        .name(toolName)
+                        .arguments(toolArgumentsBuilder.toString())
+                        .build());
     }
 
     public void append(CompletionResponse partialResponse) {
