@@ -23,7 +23,11 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.request.ResponseFormat;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.chat.response.CompleteToolCall;
+import dev.langchain4j.model.chat.response.PartialToolCall;
+import dev.langchain4j.model.chat.response.PartialToolCallContext;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import dev.langchain4j.model.chat.response.StreamingHandle;
 import java.net.Proxy;
 import java.util.List;
 
@@ -31,6 +35,18 @@ import java.util.List;
  * see details here: https://cloud.baidu.com/doc/WENXINWORKSHOP/s/Nlks5zkzu
  */
 public class QianfanStreamingChatModel implements StreamingChatModel {
+
+    private static final StreamingHandle NO_OP_STREAMING_HANDLE = new StreamingHandle() {
+        @Override
+        public void cancel() {
+            // Qianfan does not support streaming cancellation
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return false;
+        }
+    };
 
     private final QianfanClient client;
     private final List<ChatModelListener> listeners;
@@ -92,7 +108,10 @@ public class QianfanStreamingChatModel implements StreamingChatModel {
         this.userId = userId;
     }
 
-    private static void handle(ChatCompletionResponse partialResponse, StreamingChatResponseHandler handler) {
+    private static void handle(
+            ChatCompletionResponse partialResponse,
+            PartialToolCall partialToolCall,
+            StreamingChatResponseHandler handler) {
         if (partialResponse == null) {
             return;
         }
@@ -101,6 +120,14 @@ public class QianfanStreamingChatModel implements StreamingChatModel {
         if (!isNullOrEmpty(result)) {
             try {
                 handler.onPartialResponse(result);
+            } catch (Exception e) {
+                withLoggingExceptions(() -> handler.onError(e));
+            }
+        }
+
+        if (partialToolCall != null) {
+            try {
+                handler.onPartialToolCall(partialToolCall, new PartialToolCallContext(NO_OP_STREAMING_HANDLE));
             } catch (Exception e) {
                 withLoggingExceptions(() -> handler.onError(e));
             }
@@ -157,8 +184,8 @@ public class QianfanStreamingChatModel implements StreamingChatModel {
 
         response.onPartialResponse(partialResponse -> {
                     try {
-                        responseBuilder.append(partialResponse);
-                        handle(partialResponse, handler);
+                        PartialToolCall partialToolCall = responseBuilder.append(partialResponse);
+                        handle(partialResponse, partialToolCall, handler);
                     } catch (Throwable t) {
                         RuntimeException mappedException = ExceptionMapper.DEFAULT.mapException(t);
                         withLoggingExceptions(() -> handler.onError(mappedException));
@@ -166,6 +193,10 @@ public class QianfanStreamingChatModel implements StreamingChatModel {
                 })
                 .onComplete(() -> {
                     try {
+                        CompleteToolCall completeToolCall = responseBuilder.buildCompleteToolCall();
+                        if (completeToolCall != null) {
+                            handler.onCompleteToolCall(completeToolCall);
+                        }
                         ChatResponse chatResponse = responseBuilder.build();
                         handler.onCompleteResponse(chatResponse);
                     } catch (Throwable t) {
