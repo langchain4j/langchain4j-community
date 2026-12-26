@@ -2,6 +2,8 @@ package dev.langchain4j.community.model.xinference.client;
 
 import static dev.langchain4j.community.model.xinference.client.utils.JsonUtil.getObjectMapper;
 
+import dev.langchain4j.community.model.xinference.client.audio.SpeechRequest;
+import dev.langchain4j.community.model.xinference.client.audio.TranscriptionResponse;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionRequest;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionResponse;
 import dev.langchain4j.community.model.xinference.client.completion.CompletionRequest;
@@ -176,6 +178,59 @@ public class XinferenceClient {
             builder.addFormDataPart("kwargs", request.getKwargs());
         }
         return new RequestExecutor<>(xinferenceApi.ocr(builder.build()), r -> r);
+    }
+
+    public SyncOrAsync<TranscriptionResponse> transcriptions(
+            String model,
+            byte[] audio,
+            String fileName,
+            String mimeType,
+            String language,
+            String prompt,
+            Double temperature,
+            String kwargs) {
+        return new RequestExecutor<>(
+                xinferenceApi.transcriptions(toTranscriptionMultipart(
+                        model, audio, fileName, mimeType, language, prompt, temperature, kwargs)),
+                r -> r);
+    }
+
+    static MultipartBody toTranscriptionMultipart(
+            String model,
+            byte[] audio,
+            String fileName,
+            String mimeType,
+            String language,
+            String prompt,
+            Double temperature,
+            String kwargs) {
+        MultipartBody.Builder builder = new MultipartBody.Builder()
+                .setType(MediaType.get("multipart/form-data"))
+                .addFormDataPart("model", model)
+                .addFormDataPart("file", fileName, RequestBody.create(audio, MediaType.parse(mimeType)));
+        if (Utils.isNotNullOrBlank(language)) {
+            builder.addFormDataPart("language", language);
+        }
+        if (Utils.isNotNullOrBlank(prompt)) {
+            builder.addFormDataPart("prompt", prompt);
+        }
+        if (Objects.nonNull(temperature)) {
+            builder.addFormDataPart("temperature", String.valueOf(temperature));
+        }
+        if (Utils.isNotNullOrBlank(kwargs)) {
+            builder.addFormDataPart("kwargs", kwargs);
+        }
+        return builder.build();
+    }
+
+    public SyncOrAsync<byte[]> speech(SpeechRequest request) {
+        return new RequestExecutor<>(xinferenceApi.speech(request), body -> {
+            try {
+                return body == null ? new byte[0] : body.bytes();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
     }
 
     private String formatUrl(String endpoint) {
