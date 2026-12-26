@@ -2,20 +2,28 @@ package dev.langchain4j.community.model.xinference;
 
 import static dev.langchain4j.community.model.xinference.InternalXinferenceHelper.finishReasonFrom;
 import static dev.langchain4j.community.model.xinference.InternalXinferenceHelper.tokenUsageFrom;
+import static dev.langchain4j.internal.InternalStreamingChatResponseHandlerUtils.withLoggingExceptions;
 import static dev.langchain4j.internal.Utils.isNotNullOrBlank;
+import static dev.langchain4j.internal.Utils.isNotNullOrEmpty;
 import static dev.langchain4j.internal.Utils.isNullOrEmpty;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionChoice;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionResponse;
 import dev.langchain4j.community.model.xinference.client.chat.Delta;
-import dev.langchain4j.community.model.xinference.client.chat.message.FunctionCall;
+import dev.langchain4j.community.model.xinference.client.chat.message.ToolCall;
 import dev.langchain4j.community.model.xinference.client.completion.CompletionChoice;
 import dev.langchain4j.community.model.xinference.client.completion.CompletionResponse;
 import dev.langchain4j.community.model.xinference.client.shared.CompletionUsage;
 import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.exception.LangChain4jException;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.ChatResponseMetadata;
+import dev.langchain4j.model.chat.response.CompleteToolCall;
+import dev.langchain4j.model.chat.response.PartialThinking;
+import dev.langchain4j.model.chat.response.PartialToolCallContext;
+import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import dev.langchain4j.model.chat.response.StreamingHandle;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import java.util.List;
@@ -34,7 +42,7 @@ public class XinferenceStreamingResponseBuilder {
     private final AtomicReference<String> responseModel = new AtomicReference<>();
     private volatile TokenUsage tokenUsage;
     private volatile FinishReason finishReason;
-    private volatile List<ToolExecutionRequestBuilder> toolExecutionRequestList;
+    private final XinferenceStreamingToolCalls toolCalls = new XinferenceStreamingToolCalls();
     private final boolean includeThinking;
 
     public XinferenceStreamingResponseBuilder() {
@@ -46,8 +54,15 @@ public class XinferenceStreamingResponseBuilder {
     }
 
     public void append(ChatCompletionResponse partialResponse) {
-        if (partialResponse == null) {
+        append(partialResponse, null, null);
+    }
+
+    void append(ChatCompletionResponse partialResponse, StreamingChatResponseHandler handler, StreamingHandle handle) {
+        if (partialResponse == null || (handle != null && handle.isCancelled())) {
             return;
+        }
+        if (partialResponse.getError() != null) {
+            throw new LangChain4jException(partialResponse.getError());
         }
         if (isNotNullOrBlank(partialResponse.getId())) {
             responseId.set(partialResponse.getId());
@@ -76,31 +91,45 @@ public class XinferenceStreamingResponseBuilder {
             return;
         }
         String content = delta.getContent();
-        if (content != null) {
+        if (isNotNullOrEmpty(content)) {
             contentBuilder.append(content);
+            notifyHandler(handler, handle, () -> handler.onPartialResponse(content));
         }
 
         String reasoningContent = delta.getReasoningContent();
-        if (includeThinking && reasoningContent != null) {
+        if (includeThinking && isNotNullOrEmpty(reasoningContent)) {
             reasoningContentBuilder.append(reasoningContent);
+            notifyHandler(handler, handle, () -> handler.onPartialThinking(new PartialThinking(reasoningContent)));
         }
-        if (!isNullOrEmpty(delta.getToolCalls())) {
-            toolExecutionRequestList = delta.getToolCalls().stream()
-                    .map(toolCall -> {
-                        ToolExecutionRequestBuilder toolExecutionRequestBuilder = new ToolExecutionRequestBuilder();
-                        if (toolCall.getId() != null) {
-                            toolExecutionRequestBuilder.idBuilder.append(toolCall.getId());
-                        }
-                        FunctionCall functionCall = toolCall.getFunction();
-                        if (functionCall.getName() != null) {
-                            toolExecutionRequestBuilder.nameBuilder.append(functionCall.getName());
-                        }
-                        if (functionCall.getArguments() != null) {
-                            toolExecutionRequestBuilder.argumentsBuilder.append(functionCall.getArguments());
-                        }
-                        return toolExecutionRequestBuilder;
-                    })
-                    .toList();
+
+        List<ToolCall> calls = delta.getToolCalls();
+        if (isNullOrEmpty(calls)) {
+            return;
+        }
+        for (int i = 0; i < calls.size(); i++) {
+            ToolCall call = calls.get(i);
+            if (call == null || (handle != null && handle.isCancelled())) {
+                continue;
+            }
+            var partial = toolCalls.append(call, i);
+            if (partial != null) {
+                notifyHandler(
+                        handler, handle, () -> handler.onPartialToolCall(partial, new PartialToolCallContext(handle)));
+            }
+        }
+    }
+
+    // Report consumer failures without aborting the stream, unless the callback itself cancelled it.
+    private static void notifyHandler(StreamingChatResponseHandler handler, StreamingHandle handle, Runnable callback) {
+        if (handler == null || handle.isCancelled()) {
+            return;
+        }
+        try {
+            callback.run();
+        } catch (Exception e) {
+            if (!handle.isCancelled()) {
+                withLoggingExceptions(() -> handler.onError(e));
+            }
         }
     }
 
@@ -130,19 +159,51 @@ public class XinferenceStreamingResponseBuilder {
         }
     }
 
+    void complete(StreamingChatResponseHandler handler, StreamingHandle handle) {
+        if (handle.isCancelled()) {
+            return;
+        }
+        try {
+            // AI Services may execute a tool as soon as another completion is announced.
+            // Wait for the whole round to succeed and validate all requests before dispatching any.
+            List<CompleteToolCall> calls = toolCallSnapshot();
+            ChatResponse response = build(calls);
+            if (!calls.isEmpty() && response.finishReason() == null) {
+                throw new LangChain4jException("Xinference tool call stream ended without a finish reason");
+            }
+            // Keep truncated requests in the response so AI Services can detect LENGTH and refuse execution.
+            if (isSuccessfulFinish()) {
+                for (CompleteToolCall call : calls) {
+                    notifyHandler(handler, handle, () -> handler.onCompleteToolCall(call));
+                }
+            }
+            notifyHandler(handler, handle, () -> handler.onCompleteResponse(response));
+        } catch (Exception e) {
+            if (!handle.isCancelled()) {
+                handler.onError(e);
+            }
+        }
+    }
+
+    private boolean isSuccessfulFinish() {
+        return finishReason == FinishReason.TOOL_EXECUTION || finishReason == FinishReason.STOP;
+    }
+
+    private List<CompleteToolCall> toolCallSnapshot() {
+        return finishReason == FinishReason.CONTENT_FILTER ? List.of() : toolCalls.snapshot(isSuccessfulFinish());
+    }
+
     public ChatResponse build() {
+        return build(toolCallSnapshot());
+    }
+
+    private ChatResponse build(List<CompleteToolCall> calls) {
         String text = contentBuilder.toString();
         String reasoningContent = reasoningContentBuilder.toString();
 
-        List<ToolExecutionRequest> toolExecutionRequests = isNullOrEmpty(toolExecutionRequestList)
+        List<ToolExecutionRequest> toolExecutionRequests = calls.isEmpty()
                 ? null
-                : toolExecutionRequestList.stream()
-                        .map(requestBuilder -> ToolExecutionRequest.builder()
-                                .id(requestBuilder.idBuilder.toString())
-                                .name(requestBuilder.nameBuilder.toString())
-                                .arguments(requestBuilder.argumentsBuilder.toString())
-                                .build())
-                        .toList();
+                : calls.stream().map(CompleteToolCall::toolExecutionRequest).toList();
 
         AiMessage aiMessage = AiMessage.builder()
                 .text(toolExecutionRequests == null || isNotNullOrBlank(text) ? text : null)
@@ -167,11 +228,5 @@ public class XinferenceStreamingResponseBuilder {
 
     public String getResponseModel() {
         return responseModel.get();
-    }
-
-    private static class ToolExecutionRequestBuilder {
-        private final StringBuffer idBuilder = new StringBuffer();
-        private final StringBuffer nameBuilder = new StringBuffer();
-        private final StringBuffer argumentsBuilder = new StringBuffer();
     }
 }
