@@ -18,6 +18,7 @@ public final class ChatCompletionResponse {
     private final String model;
     private final List<ChatCompletionChoice> choices;
     private final CompletionUsage usage;
+    private final String error;
 
     private ChatCompletionResponse(Builder builder) {
         id = builder.id;
@@ -25,6 +26,7 @@ public final class ChatCompletionResponse {
         model = builder.model;
         choices = builder.choices;
         usage = builder.usage;
+        error = builder.error;
     }
 
     public static Builder builder() {
@@ -51,6 +53,10 @@ public final class ChatCompletionResponse {
         return usage;
     }
 
+    public String getError() {
+        return error;
+    }
+
     public String content() {
         return choices.get(0).getMessage().getContent();
     }
@@ -64,6 +70,7 @@ public final class ChatCompletionResponse {
         private String model;
         private List<ChatCompletionChoice> choices;
         private CompletionUsage usage;
+        private String error;
 
         private Builder() {}
 
@@ -89,6 +96,11 @@ public final class ChatCompletionResponse {
 
         public Builder usage(CompletionUsage val) {
             usage = val;
+            return this;
+        }
+
+        public Builder error(String val) {
+            error = val;
             return this;
         }
 

@@ -4,6 +4,7 @@ import static dev.langchain4j.community.model.xinference.client.utils.ExceptionU
 import static dev.langchain4j.community.model.xinference.client.utils.JsonUtil.toJson;
 import static dev.langchain4j.community.model.xinference.client.utils.JsonUtil.toObject;
 
+import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionResponse;
 import java.io.IOException;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -103,6 +104,7 @@ class StreamingRequestExecutor<Request, Response, ResponseContent> {
         ResponseHandle responseHandle = new ResponseHandle();
 
         EventSourceListener eventSourceListener = new EventSourceListener() {
+            private boolean done;
 
             @Override
             public void onOpen(@NotNull EventSource eventSource, @NotNull okhttp3.Response response) {
@@ -118,7 +120,7 @@ class StreamingRequestExecutor<Request, Response, ResponseContent> {
 
             @Override
             public void onEvent(@NotNull EventSource eventSource, String id, String type, @NotNull String data) {
-                if (responseHandle.cancelled) {
+                if (done || responseHandle.cancelled) {
                     eventSource.cancel();
                     return;
                 }
@@ -128,6 +130,14 @@ class StreamingRequestExecutor<Request, Response, ResponseContent> {
                 }
 
                 if ("[DONE]".equals(data)) {
+                    if (responseClass == ChatCompletionResponse.class) {
+                        done = true;
+                        try {
+                            streamingCompletionCallback.run();
+                        } finally {
+                            eventSource.cancel();
+                        }
+                    }
                     return;
                 }
 
@@ -144,7 +154,7 @@ class StreamingRequestExecutor<Request, Response, ResponseContent> {
 
             @Override
             public void onClosed(@NotNull EventSource eventSource) {
-                if (responseHandle.cancelled) {
+                if (done || responseHandle.cancelled) {
                     eventSource.cancel();
                     return;
                 }
@@ -156,7 +166,7 @@ class StreamingRequestExecutor<Request, Response, ResponseContent> {
 
             @Override
             public void onFailure(@NotNull EventSource eventSource, Throwable t, okhttp3.Response response) {
-                if (responseHandle.cancelled) {
+                if (done || responseHandle.cancelled) {
                     return;
                 }
 

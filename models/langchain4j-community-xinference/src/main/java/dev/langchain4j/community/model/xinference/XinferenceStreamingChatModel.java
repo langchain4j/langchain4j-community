@@ -4,16 +4,13 @@ import static dev.langchain4j.community.model.xinference.InternalXinferenceHelpe
 import static dev.langchain4j.community.model.xinference.InternalXinferenceHelper.toXinferenceMessages;
 import static dev.langchain4j.internal.Utils.copy;
 import static dev.langchain4j.internal.Utils.getOrDefault;
-import static dev.langchain4j.internal.Utils.isNotNullOrEmpty;
-import static dev.langchain4j.internal.Utils.isNullOrEmpty;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotBlank;
 import static dev.langchain4j.spi.ServiceHelper.loadFactories;
 
 import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.community.model.xinference.client.ResponseHandle;
 import dev.langchain4j.community.model.xinference.client.XinferenceClient;
-import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionChoice;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionRequest;
-import dev.langchain4j.community.model.xinference.client.chat.Delta;
 import dev.langchain4j.community.model.xinference.client.shared.StreamOptions;
 import dev.langchain4j.community.model.xinference.spi.XinferenceStreamingChatModelBuilderFactory;
 import dev.langchain4j.data.message.ChatMessage;
@@ -21,8 +18,8 @@ import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
-import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import dev.langchain4j.model.chat.response.StreamingHandle;
 import java.net.Proxy;
 import java.time.Duration;
 import java.util.List;
@@ -174,26 +171,46 @@ public class XinferenceStreamingChatModel implements StreamingChatModel {
         ChatCompletionRequest xinferenceRequest = builder.build();
         boolean includeThinking = Boolean.TRUE.equals(enableThinking);
         XinferenceStreamingResponseBuilder responseBuilder = new XinferenceStreamingResponseBuilder(includeThinking);
-        client.chatCompletions(xinferenceRequest)
-                .onPartialResponse(partialResponse -> {
-                    responseBuilder.append(partialResponse);
-                    List<ChatCompletionChoice> choices = partialResponse.getChoices();
-                    if (!isNullOrEmpty(choices)) {
-                        Delta delta = choices.get(0).getDelta();
-                        String content = delta.getContent();
-                        if (isNotNullOrEmpty(content)) {
-                            handler.onPartialResponse(content);
-                        }
-
-                        String reasoningContent = delta.getReasoningContent();
-                        if (includeThinking && isNotNullOrEmpty(reasoningContent)) {
-                            handler.onPartialThinking(new PartialThinking(reasoningContent));
-                        }
+        ChatStreamingHandle handle = new ChatStreamingHandle();
+        ResponseHandle response = client.chatCompletions(xinferenceRequest)
+                .onPartialResponse(partialResponse -> responseBuilder.append(partialResponse, handler, handle))
+                .onComplete(() -> responseBuilder.complete(handler, handle))
+                .onError(error -> {
+                    // Consumer failures are handled by the core dispatch helpers. Transport and decoding failures are
+                    // terminal.
+                    if (!handle.isCancelled()) {
+                        handle.cancel();
+                        handler.onError(error);
                     }
                 })
-                .onComplete(() -> handler.onCompleteResponse(responseBuilder.build()))
-                .onError(handler::onError)
                 .execute();
+        handle.attach(response);
+    }
+
+    // The first SSE callback can run before execute() returns the client's handle.
+    private static class ChatStreamingHandle implements StreamingHandle {
+        private volatile boolean cancelled;
+        private volatile ResponseHandle response;
+
+        void attach(ResponseHandle response) {
+            this.response = response;
+            if (cancelled) {
+                response.cancel();
+            }
+        }
+
+        @Override
+        public void cancel() {
+            cancelled = true;
+            if (response != null) {
+                response.cancel();
+            }
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return cancelled;
+        }
     }
 
     public static class XinferenceStreamingChatModelBuilder {
