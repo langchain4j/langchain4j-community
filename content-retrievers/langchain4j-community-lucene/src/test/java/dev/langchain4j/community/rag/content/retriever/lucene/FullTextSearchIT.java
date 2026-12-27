@@ -167,6 +167,18 @@ class FullTextSearchIT {
     }
 
     @Test
+    @DisplayName("Test retriever using a query that ends with a question mark")
+    void queryWithQuestionMark() {
+
+        contentRetriever = LuceneContentRetriever.builder().directory(directory).build();
+
+        List<Content> results = contentRetriever.retrieve(Query.from("Lucene?"));
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).textSegment().text()).isEqualTo(hits[0].text().text());
+    }
+
+    @Test
     @DisplayName("Test retriever returning documents greater than a minimum score")
     void queryWithMinScore() {
 
