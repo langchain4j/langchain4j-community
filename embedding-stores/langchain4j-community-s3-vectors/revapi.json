@@ -1,0 +1,15 @@
+[
+  {
+    "extension": "revapi.differences",
+    "configuration": {
+      "differences": [
+        {
+          "ignore": true,
+          "code": "java.class.externalClassExposedInAPI",
+          "new": "missing-class software.amazon.awssdk.services.s3vectors.S3VectorsAsyncClient",
+          "justification": "The optional builder method accepts the native AWS async client alongside the existing S3VectorsClient from the same SDK module."
+        }
+      ]
+    }
+  }
+]
