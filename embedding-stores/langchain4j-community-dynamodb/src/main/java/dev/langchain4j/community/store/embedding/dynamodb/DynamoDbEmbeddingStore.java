@@ -1,5 +1,8 @@
 package dev.langchain4j.community.store.embedding.dynamodb;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
+import static dev.langchain4j.internal.Exceptions.unwrapCompletionException;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.Utils.isNullOrEmpty;
 import static dev.langchain4j.internal.Utils.randomUUID;
@@ -9,9 +12,11 @@ import static dev.langchain4j.internal.ValidationUtils.ensureTrue;
 import static java.util.Objects.isNull;
 import static java.util.stream.Collectors.toList;
 
+import dev.langchain4j.Experimental;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.exception.AsyncNotSupportedException;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingSearchResult;
@@ -28,12 +33,17 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.dynamodb.DynamoDbAsyncClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeDefinition;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
@@ -144,6 +154,13 @@ import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
  * allows a single TTL attribute per table. When {@code createTableIfNotExists} is {@code false}, the store never
  * changes the table and TTL must be enabled wherever the table is provisioned.
  *
+ * <h2>Non-blocking search</h2>
+ *
+ * <p>{@link #searchAsync(EmbeddingSearchRequest)} uses a {@link DynamoDbAsyncClient}. The store creates it on the first
+ * call, with the same region, credentials provider and timeout as the synchronous client. A store built with a custom
+ * {@link Builder#dynamoDbClient(DynamoDbClient)} also needs a {@link Builder#dynamoDbAsyncClient(DynamoDbAsyncClient)},
+ * because the settings of the custom client cannot be copied to another one.
+ *
  * @see <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/">Amazon DynamoDB Documentation</a>
  * @see <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html">DynamoDB Time to Live</a>
  */
@@ -187,6 +204,19 @@ public class DynamoDbEmbeddingStore implements EmbeddingStore<TextSegment>, Auto
     /** True only when this store created the client itself and is therefore responsible for closing it. */
     private final boolean ownsClient;
 
+    private final Region region;
+    private final AwsCredentialsProvider credentialsProvider;
+    private final Duration timeout;
+
+    /** Null when the caller did not supply an async client. */
+    private final DynamoDbAsyncClient suppliedAsyncClient;
+
+    /** Separate from the monitor used to initialize the table, which can be held while waiting for the table. */
+    private final Lock asyncClientLock = new ReentrantLock();
+
+    private DynamoDbAsyncClient ownedAsyncClient;
+    private boolean closed;
+
     private final String tableName;
     private final String indexName;
     private final String keyAttribute;
@@ -219,8 +249,14 @@ public class DynamoDbEmbeddingStore implements EmbeddingStore<TextSegment>, Auto
         this.ttl = resolveTtl(builder);
         this.ttlAttribute = resolveTtlAttribute(builder);
         this.clock = getOrDefault(builder.clock, Clock.systemUTC());
+        this.region = isNull(builder.region) ? DEFAULT_REGION : Region.of(builder.region);
+        this.timeout = getOrDefault(builder.timeout, DEFAULT_TIMEOUT);
         this.ownsClient = isNull(builder.dynamoDbClient);
-        this.dynamoDbClient = ownsClient ? createClient(builder) : builder.dynamoDbClient;
+        this.credentialsProvider = ownsClient
+                ? getOrDefault(builder.credentialsProvider, DefaultCredentialsProvider::create)
+                : builder.credentialsProvider;
+        this.dynamoDbClient = ownsClient ? createClient() : builder.dynamoDbClient;
+        this.suppliedAsyncClient = builder.dynamoDbAsyncClient;
     }
 
     private Map<String, ScalarAttributeType> resolveInlineFilterAttributes(Builder builder) {
@@ -287,19 +323,38 @@ public class DynamoDbEmbeddingStore implements EmbeddingStore<TextSegment>, Auto
         return attribute;
     }
 
-    private DynamoDbClient createClient(Builder builder) {
-        Region region = isNull(builder.region) ? DEFAULT_REGION : Region.of(builder.region);
-
-        AwsCredentialsProvider credentialsProvider =
-                getOrDefault(builder.credentialsProvider, DefaultCredentialsProvider.create());
-
-        Duration timeout = getOrDefault(builder.timeout, DEFAULT_TIMEOUT);
-
+    private DynamoDbClient createClient() {
         return DynamoDbClient.builder()
                 .region(region)
                 .credentialsProvider(credentialsProvider)
                 .overrideConfiguration(config -> config.apiCallTimeout(timeout))
                 .build();
+    }
+
+    private DynamoDbAsyncClient asyncClient() {
+        if (suppliedAsyncClient != null) {
+            return suppliedAsyncClient;
+        }
+        if (!ownsClient) {
+            throw new AsyncNotSupportedException("searchAsync() needs an async client when the store is built with a "
+                    + "custom dynamoDbClient. Set dynamoDbAsyncClient on the DynamoDbEmbeddingStore builder.");
+        }
+        asyncClientLock.lock();
+        try {
+            if (closed) {
+                throw new IllegalStateException("DynamoDbEmbeddingStore is closed");
+            }
+            if (ownedAsyncClient == null) {
+                ownedAsyncClient = DynamoDbAsyncClient.builder()
+                        .region(region)
+                        .credentialsProvider(credentialsProvider)
+                        .overrideConfiguration(config -> config.apiCallTimeout(timeout))
+                        .build();
+            }
+            return ownedAsyncClient;
+        } finally {
+            asyncClientLock.unlock();
+        }
     }
 
     public static Builder builder() {
@@ -323,6 +378,7 @@ public class DynamoDbEmbeddingStore implements EmbeddingStore<TextSegment>, Auto
         public Builder() {}
 
         private DynamoDbClient dynamoDbClient;
+        private DynamoDbAsyncClient dynamoDbAsyncClient;
         private String tableName;
         private String indexName;
         private String keyAttribute;
@@ -345,6 +401,17 @@ public class DynamoDbEmbeddingStore implements EmbeddingStore<TextSegment>, Auto
          */
         public Builder dynamoDbClient(DynamoDbClient dynamoDbClient) {
             this.dynamoDbClient = dynamoDbClient;
+            return this;
+        }
+
+        /**
+         * Sets a pre-configured {@link DynamoDbAsyncClient}, used only by
+         * {@link DynamoDbEmbeddingStore#searchAsync(EmbeddingSearchRequest)}. If not set, one is created on the first
+         * call from the region, credentials provider and timeout, unless {@link #dynamoDbClient(DynamoDbClient)} is
+         * set: then {@code searchAsync} fails with {@link AsyncNotSupportedException}.
+         */
+        public Builder dynamoDbAsyncClient(DynamoDbAsyncClient dynamoDbAsyncClient) {
+            this.dynamoDbAsyncClient = dynamoDbAsyncClient;
             return this;
         }
 
@@ -582,6 +649,44 @@ public class DynamoDbEmbeddingStore implements EmbeddingStore<TextSegment>, Auto
 
     @Override
     public EmbeddingSearchResult<TextSegment> search(EmbeddingSearchRequest request) {
+        SearchVectorsResponse response;
+        try {
+            response = dynamoDbClient.searchVectors(toSearchVectorsRequest(request));
+        } catch (ResourceNotFoundException e) {
+            // Table or index does not exist yet (created lazily on first add)
+            return new EmbeddingSearchResult<>(Collections.emptyList());
+        }
+        return toSearchResult(response, request);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Backed by {@link DynamoDbAsyncClient#searchVectors(SearchVectorsRequest)}, so no thread is blocked while the
+     * search is running. Cancelling the returned future aborts the request.
+     */
+    @Experimental
+    @Override
+    public CompletableFuture<EmbeddingSearchResult<TextSegment>> searchAsync(EmbeddingSearchRequest request) {
+        return failOnThrow(() -> {
+            CompletableFuture<SearchVectorsResponse> search =
+                    asyncClient().searchVectors(toSearchVectorsRequest(request));
+            CompletableFuture<EmbeddingSearchResult<TextSegment>> result = search.handle((response, error) -> {
+                if (error == null) {
+                    return toSearchResult(response, request);
+                }
+                Throwable cause = unwrapCompletionException(error);
+                if (cause instanceof ResourceNotFoundException) {
+                    return new EmbeddingSearchResult<>(Collections.emptyList());
+                }
+                throw new CompletionException(cause);
+            });
+            propagateCancellation(result, search);
+            return result;
+        });
+    }
+
+    private SearchVectorsRequest toSearchVectorsRequest(EmbeddingSearchRequest request) {
         if (request.maxResults() > MAX_TOP_K) {
             log.warn(
                     "DynamoDB vector search limits maxResults to {}. Requested: {}. Results will be capped.",
@@ -604,14 +709,11 @@ public class DynamoDbEmbeddingStore implements EmbeddingStore<TextSegment>, Auto
                     .expressionAttributeValues(condition.expressionAttributeValues);
         }
 
-        SearchVectorsResponse response;
-        try {
-            response = dynamoDbClient.searchVectors(queryBuilder.build());
-        } catch (ResourceNotFoundException e) {
-            // Table or index does not exist yet (created lazily on first add)
-            return new EmbeddingSearchResult<>(Collections.emptyList());
-        }
+        return queryBuilder.build();
+    }
 
+    private EmbeddingSearchResult<TextSegment> toSearchResult(
+            SearchVectorsResponse response, EmbeddingSearchRequest request) {
         long now = clock.instant().getEpochSecond();
         int expired = 0;
         List<EmbeddingMatch<TextSegment>> matches = new ArrayList<>();
@@ -1042,13 +1144,30 @@ public class DynamoDbEmbeddingStore implements EmbeddingStore<TextSegment>, Auto
     }
 
     /**
-     * Closes the underlying {@link DynamoDbClient}, but only if this store created it. A client
-     * supplied via {@link Builder#dynamoDbClient(DynamoDbClient)} is owned by the caller and left open.
+     * Closes the underlying {@link DynamoDbClient} and {@link DynamoDbAsyncClient}, but only if this store created
+     * them. Clients supplied via {@link Builder#dynamoDbClient(DynamoDbClient)} and
+     * {@link Builder#dynamoDbAsyncClient(DynamoDbAsyncClient)} are owned by the caller and left open.
      */
     @Override
     public void close() {
-        if (ownsClient && dynamoDbClient != null) {
-            dynamoDbClient.close();
+        try {
+            closeOwnedAsyncClient();
+        } finally {
+            if (ownsClient && dynamoDbClient != null) {
+                dynamoDbClient.close();
+            }
+        }
+    }
+
+    private void closeOwnedAsyncClient() {
+        asyncClientLock.lock();
+        try {
+            closed = true;
+            if (ownedAsyncClient != null) {
+                ownedAsyncClient.close();
+            }
+        } finally {
+            asyncClientLock.unlock();
         }
     }
 }
