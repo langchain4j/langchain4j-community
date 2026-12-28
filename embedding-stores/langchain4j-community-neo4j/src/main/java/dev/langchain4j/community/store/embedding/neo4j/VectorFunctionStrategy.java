@@ -14,39 +14,49 @@ import static org.neo4j.cypherdsl.core.Cypher.size;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingSearchResult;
-import dev.langchain4j.store.embedding.filter.Filter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletionStage;
 import org.neo4j.cypherdsl.core.Cypher;
 import org.neo4j.cypherdsl.core.Statement;
+import org.neo4j.driver.Query;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.Value;
+import org.neo4j.driver.async.AsyncSession;
 
 public class VectorFunctionStrategy implements SearchStrategy {
 
     @Override
     public EmbeddingSearchResult<TextSegment> search(
             Neo4jEmbeddingStore store, EmbeddingSearchRequest request, Value embeddingValue, Session session) {
-        Filter filter = request.filter();
-        if (filter == null) {
-            return searchUsingVectorIndex(store, request, embeddingValue, session);
+        if (request.filter() != null) {
+            return store.getEmbeddingSearchResult(session, buildSimilarityQuery(store, request, embeddingValue));
         }
-        return searchUsingVectorSimilarity(store, request, filter, embeddingValue, session);
+        Query query = buildIndexQuery(store, request, embeddingValue);
+        store.validateColumns(session, query.text());
+        return store.getEmbeddingSearchResult(session, query);
     }
 
-    private EmbeddingSearchResult<TextSegment> searchUsingVectorSimilarity(
-            Neo4jEmbeddingStore store,
-            EmbeddingSearchRequest request,
-            Filter filter,
-            Value embeddingValue,
-            Session session) {
+    @Override
+    public CompletionStage<EmbeddingSearchResult<TextSegment>> searchAsync(
+            Neo4jEmbeddingStore store, EmbeddingSearchRequest request, Value embeddingValue, AsyncSession session) {
+        if (request.filter() != null) {
+            return store.getEmbeddingSearchResultAsync(session, buildSimilarityQuery(store, request, embeddingValue));
+        }
+        Query query = buildIndexQuery(store, request, embeddingValue);
+        return store.validateColumnsAsync(session, query.text())
+                .thenCompose(ignored -> store.getEmbeddingSearchResultAsync(session, query));
+    }
+
+    private static Query buildSimilarityQuery(
+            Neo4jEmbeddingStore store, EmbeddingSearchRequest request, Value embeddingValue) {
         var node = node(store.getLabel()).named("node");
         var neo4jFilterMapper = new Neo4jFilterMapper(node);
 
         var condition = node.property(store.getEmbeddingProperty())
                 .isNotNull()
                 .and(size(node.property(store.getEmbeddingProperty())).eq(toCypherLiteral(store.getDimension())))
-                .and(neo4jFilterMapper.getCondition(filter));
+                .and(neo4jFilterMapper.getCondition(request.filter()));
 
         var similarity = org.neo4j.cypherdsl.core.FunctionInvocation.create(
                 functionDef("vector.similarity.cosine"),
@@ -68,11 +78,11 @@ public class VectorFunctionStrategy implements SearchStrategy {
         params.put("minScore", request.minScore());
         params.put("maxResults", request.maxResults());
 
-        return store.getEmbeddingSearchResult(session, cypherQuery, params);
+        return new Query(cypherQuery, params);
     }
 
-    private EmbeddingSearchResult<TextSegment> searchUsingVectorIndex(
-            Neo4jEmbeddingStore store, EmbeddingSearchRequest request, Value embeddingValue, Session session) {
+    private static Query buildIndexQuery(
+            Neo4jEmbeddingStore store, EmbeddingSearchRequest request, Value embeddingValue) {
         var indexNameParam = parameter("indexName");
         var maxResultsParam = parameter("maxResults");
         var embeddingValueParam = parameter("embeddingValue");
@@ -110,9 +120,6 @@ public class VectorFunctionStrategy implements SearchStrategy {
             statement = vectorQuery;
         }
 
-        String cypherQuery = store.getRender(statement);
-        store.validateColumns(session, cypherQuery);
-
-        return store.getEmbeddingSearchResult(session, cypherQuery, params);
+        return new Query(store.getRender(statement), params);
     }
 }

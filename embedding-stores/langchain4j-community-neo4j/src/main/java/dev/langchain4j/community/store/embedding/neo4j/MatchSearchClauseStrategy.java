@@ -8,11 +8,14 @@ import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingSearchResult;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletionStage;
 import org.neo4j.cypherdsl.core.Condition;
 import org.neo4j.cypherdsl.core.Statement;
 import org.neo4j.cypherdsl.core.renderer.Renderer;
+import org.neo4j.driver.Query;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.Value;
+import org.neo4j.driver.async.AsyncSession;
 
 public class MatchSearchClauseStrategy implements SearchStrategy {
 
@@ -24,6 +27,16 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
     @Override
     public EmbeddingSearchResult<TextSegment> search(
             Neo4jEmbeddingStore store, EmbeddingSearchRequest request, Value embeddingValue, Session session) {
+        return store.getEmbeddingSearchResult(session, buildQuery(store, request, embeddingValue));
+    }
+
+    @Override
+    public CompletionStage<EmbeddingSearchResult<TextSegment>> searchAsync(
+            Neo4jEmbeddingStore store, EmbeddingSearchRequest request, Value embeddingValue, AsyncSession session) {
+        return store.getEmbeddingSearchResultAsync(session, buildQuery(store, request, embeddingValue));
+    }
+
+    private static Query buildQuery(Neo4jEmbeddingStore store, EmbeddingSearchRequest request, Value embeddingValue) {
         String filterClause = "";
 
         if (request.filter() != null) {
@@ -49,8 +62,7 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
             }
         }
 
-        String gqlQuery = String.format(
-                """
+        String gqlQuery = String.format("""
                 CYPHER 25
                 MATCH (node)
                 SEARCH node IN (
@@ -60,13 +72,12 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
                    LIMIT $maxResults
                 ) SCORE AS score
                 %s
-                """,
-                store.getIndexName(), filterClause, store.getRetrievalQuery());
+                """, store.getIndexName(), filterClause, store.getRetrievalQuery());
 
         Map<String, Object> params = new HashMap<>();
         params.put("embeddingValue", embeddingValue);
         params.put("maxResults", request.maxResults());
 
-        return store.getEmbeddingSearchResult(session, gqlQuery, params);
+        return new Query(gqlQuery, params);
     }
 }
