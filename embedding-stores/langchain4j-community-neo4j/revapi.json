@@ -1,0 +1,15 @@
+[
+  {
+    "extension": "revapi.differences",
+    "configuration": {
+      "ignore": true,
+      "differences": [
+        {
+          "code": "java.class.externalClassExposedInAPI",
+          "new": "missing-class org.neo4j.driver.async.AsyncSession",
+          "justification": "Neo4j driver types are intentionally exposed in the SearchStrategy API"
+        }
+      ]
+    }
+  }
+]
