@@ -1,5 +1,8 @@
 package dev.langchain4j.community.store.embedding.s3;
 
+import static dev.langchain4j.internal.CompletableFutureUtils.failOnThrow;
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
+import static dev.langchain4j.internal.Exceptions.unwrapCompletionException;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.Utils.isNullOrEmpty;
 import static dev.langchain4j.internal.Utils.randomUUID;
@@ -9,9 +12,11 @@ import static dev.langchain4j.internal.ValidationUtils.ensureTrue;
 import static java.util.Objects.isNull;
 import static java.util.stream.Collectors.toList;
 
+import dev.langchain4j.Experimental;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.exception.AsyncNotSupportedException;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingSearchResult;
@@ -26,13 +31,18 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.core.document.Document;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3vectors.S3VectorsAsyncClient;
 import software.amazon.awssdk.services.s3vectors.S3VectorsClient;
 import software.amazon.awssdk.services.s3vectors.model.CreateIndexRequest;
 import software.amazon.awssdk.services.s3vectors.model.DataType;
@@ -70,6 +80,9 @@ public class S3VectorsEmbeddingStore implements EmbeddingStore<TextSegment>, Aut
     private static final int MAX_TOP_K = 100;
 
     private final S3VectorsClient s3VectorsClient;
+    private final Supplier<S3VectorsAsyncClient> asyncClientFactory;
+    private S3VectorsAsyncClient s3VectorsAsyncClient;
+    private boolean closed;
     private final String vectorBucketName;
     private final String indexName;
     private final DistanceMetric distanceMetric;
@@ -87,24 +100,46 @@ public class S3VectorsEmbeddingStore implements EmbeddingStore<TextSegment>, Aut
         this.distanceMetric = getOrDefault(builder.distanceMetric, DistanceMetric.COSINE);
         this.createIndexIfNotExists = getOrDefault(builder.createIndexIfNotExists, true);
         this.textMetadataKey = getOrDefault(builder.textMetadataKey, DEFAULT_TEXT_METADATA_KEY);
-        this.s3VectorsClient = isNull(builder.s3VectorsClient) ? createClient(builder) : builder.s3VectorsClient;
-    }
+        this.s3VectorsAsyncClient = builder.s3VectorsAsyncClient;
+        if (builder.s3VectorsClient != null) {
+            this.s3VectorsClient = builder.s3VectorsClient;
+            this.asyncClientFactory = null;
+            return;
+        }
 
-    private S3VectorsClient createClient(Builder builder) {
         Region region = isNull(builder.region) ? DEFAULT_REGION : Region.of(builder.region);
-
         AwsCredentialsProvider credentialsProvider =
                 getOrDefault(builder.credentialsProvider, DefaultCredentialsProvider.create());
-
-        Duration timeout = getOrDefault(builder.timeout, DEFAULT_TIMEOUT);
-
-        return S3VectorsClient.builder()
+        var overrides = ClientOverrideConfiguration.builder()
+                .apiCallTimeout(getOrDefault(builder.timeout, DEFAULT_TIMEOUT))
+                .build();
+        this.s3VectorsClient = S3VectorsClient.builder()
                 .region(region)
                 .credentialsProvider(credentialsProvider)
-                .overrideConfiguration(config -> {
-                    config.apiCallTimeout(timeout);
-                })
+                .overrideConfiguration(overrides)
                 .build();
+        this.asyncClientFactory = builder.s3VectorsAsyncClient == null
+                ? () -> S3VectorsAsyncClient.builder()
+                        .region(region)
+                        .credentialsProvider(credentialsProvider)
+                        .overrideConfiguration(overrides)
+                        .build()
+                : null;
+    }
+
+    // Avoid starting an async HTTP client for stores that only perform synchronous operations.
+    private synchronized S3VectorsAsyncClient asyncClient() {
+        if (closed) {
+            throw new IllegalStateException("The S3 Vectors store is closed");
+        }
+        if (s3VectorsAsyncClient == null) {
+            if (asyncClientFactory == null) {
+                throw new AsyncNotSupportedException(
+                        "Supply an s3VectorsAsyncClient for async search when using a custom s3VectorsClient");
+            }
+            s3VectorsAsyncClient = asyncClientFactory.get();
+        }
+        return s3VectorsAsyncClient;
     }
 
     /**
@@ -134,6 +169,7 @@ public class S3VectorsEmbeddingStore implements EmbeddingStore<TextSegment>, Aut
         public Builder() {}
 
         private S3VectorsClient s3VectorsClient;
+        private S3VectorsAsyncClient s3VectorsAsyncClient;
         private String vectorBucketName;
         private String indexName;
         private String region;
@@ -151,6 +187,20 @@ public class S3VectorsEmbeddingStore implements EmbeddingStore<TextSegment>, Aut
          */
         public Builder s3VectorsClient(S3VectorsClient s3VectorsClient) {
             this.s3VectorsClient = s3VectorsClient;
+            return this;
+        }
+
+        /**
+         * Sets the async client for {@link S3VectorsEmbeddingStore#searchAsync}. The caller owns this client.
+         * With a custom synchronous client, supply a matching async client to enable async search.
+         * Otherwise the store creates one on first use with its region, credentials and timeout.
+         *
+         * @param s3VectorsAsyncClient the S3 Vectors async client
+         * @return this builder
+         */
+        @Experimental
+        public Builder s3VectorsAsyncClient(S3VectorsAsyncClient s3VectorsAsyncClient) {
+            this.s3VectorsAsyncClient = s3VectorsAsyncClient;
             return this;
         }
 
@@ -335,6 +385,44 @@ public class S3VectorsEmbeddingStore implements EmbeddingStore<TextSegment>, Aut
 
     @Override
     public EmbeddingSearchResult<TextSegment> search(EmbeddingSearchRequest request) {
+        QueryVectorsRequest query = toQueryVectorsRequest(request);
+        QueryVectorsResponse response;
+        try {
+            response = s3VectorsClient.queryVectors(query);
+        } catch (NotFoundException e) {
+            // Index doesn't exist yet (created lazily on first add)
+            return new EmbeddingSearchResult<>(Collections.emptyList());
+        }
+        return toSearchResult(response, request);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>Uses the native AWS async client. Cancelling the returned future forwards cancellation
+     * to the SDK query on a best-effort basis.
+     */
+    @Experimental
+    @Override
+    public CompletableFuture<EmbeddingSearchResult<TextSegment>> searchAsync(EmbeddingSearchRequest request) {
+        CompletableFuture<QueryVectorsResponse> query = failOnThrow(() -> {
+            QueryVectorsRequest queryRequest = toQueryVectorsRequest(request);
+            return asyncClient().queryVectors(queryRequest);
+        });
+        CompletableFuture<EmbeddingSearchResult<TextSegment>> result = query.handle((response, error) -> {
+            if (error == null) {
+                return toSearchResult(response, request);
+            }
+            Throwable cause = unwrapCompletionException(error);
+            if (cause instanceof NotFoundException) {
+                return new EmbeddingSearchResult<>(Collections.emptyList());
+            }
+            throw new CompletionException(cause);
+        });
+        propagateCancellation(result, query);
+        return result;
+    }
+
+    private QueryVectorsRequest toQueryVectorsRequest(EmbeddingSearchRequest request) {
         if (request.maxResults() > MAX_TOP_K) {
             log.warn(
                     "S3 Vectors limits maxResults to {}. Requested: {}. Results will be capped.",
@@ -356,14 +444,11 @@ public class S3VectorsEmbeddingStore implements EmbeddingStore<TextSegment>, Aut
             queryBuilder.filter(S3VectorsMetadataFilterMapper.map(request.filter()));
         }
 
-        QueryVectorsResponse response;
-        try {
-            response = s3VectorsClient.queryVectors(queryBuilder.build());
-        } catch (NotFoundException e) {
-            // Index doesn't exist yet (created lazily on first add)
-            return new EmbeddingSearchResult<>(Collections.emptyList());
-        }
+        return queryBuilder.build();
+    }
 
+    private EmbeddingSearchResult<TextSegment> toSearchResult(
+            QueryVectorsResponse response, EmbeddingSearchRequest request) {
         List<EmbeddingMatch<TextSegment>> matches = new ArrayList<>();
         if (response.vectors() != null) {
             for (QueryOutputVector vectorResult : response.vectors()) {
@@ -561,9 +646,17 @@ public class S3VectorsEmbeddingStore implements EmbeddingStore<TextSegment>, Aut
     }
 
     @Override
-    public void close() {
-        if (s3VectorsClient != null) {
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        try {
             s3VectorsClient.close();
+        } finally {
+            if (asyncClientFactory != null && s3VectorsAsyncClient != null) {
+                s3VectorsAsyncClient.close();
+            }
         }
     }
 }
