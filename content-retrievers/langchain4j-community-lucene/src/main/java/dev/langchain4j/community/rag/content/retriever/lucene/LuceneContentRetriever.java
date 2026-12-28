@@ -40,6 +40,7 @@ import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.TopFieldDocs;
 import org.apache.lucene.store.Directory;
+import org.apache.lucene.util.QueryBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,6 +54,7 @@ public final class LuceneContentRetriever implements ContentRetriever {
     private final Directory directory;
     private final EmbeddingModel embeddingModel;
     private final boolean onlyMatches;
+    private final boolean luceneQuerySyntax;
     private final int maxResults;
     private final int maxTokens;
     private final double minScore;
@@ -67,6 +69,7 @@ public final class LuceneContentRetriever implements ContentRetriever {
         this.directory = getOrDefault(builder.directory, tempDirectory());
         this.embeddingModel = builder.embeddingModel;
         this.onlyMatches = builder.onlyMatches;
+        this.luceneQuerySyntax = builder.luceneQuerySyntax;
         this.maxResults = Math.max(0, builder.maxResults);
         this.maxTokens = Math.max(0, builder.maxTokens);
         this.minScore = Math.max(0, builder.minScore);
@@ -152,10 +155,11 @@ public final class LuceneContentRetriever implements ContentRetriever {
 
         if (query != null && !query.isBlank()) {
             try {
-                QueryParser parser = new QueryParser(contentFieldName, new StandardAnalyzer());
-                org.apache.lucene.search.Query fullTextQuery = parser.parse(query);
-                builder.add(fullTextQuery, Occur.SHOULD);
-            } catch (ParseException e) {
+                org.apache.lucene.search.Query fullTextQuery = buildFullTextQuery(query);
+                if (fullTextQuery != null) {
+                    builder.add(fullTextQuery, Occur.SHOULD);
+                }
+            } catch (ParseException | IndexSearcher.TooManyClauses e) {
                 log.warn("Could not create query {}", query, e);
             }
         } else {
@@ -176,6 +180,22 @@ public final class LuceneContentRetriever implements ContentRetriever {
         }
 
         return builder.build();
+    }
+
+    /**
+     * Build the full-text part of the query. The text is a question in natural language, so characters
+     * such as '?', '/' or ':' are plain text unless Lucene query syntax was asked for.
+     *
+     * @param query User prompt
+     * @return Lucene query, or null if the text has no searchable terms
+     * @throws ParseException When Lucene query syntax is used and the query is not valid
+     */
+    private org.apache.lucene.search.Query buildFullTextQuery(String query) throws ParseException {
+        StandardAnalyzer analyzer = new StandardAnalyzer();
+        if (luceneQuerySyntax) {
+            return new QueryParser(contentFieldName, analyzer).parse(query);
+        }
+        return new QueryBuilder(analyzer).createBooleanQuery(contentFieldName, query);
     }
 
     /**
@@ -246,6 +266,7 @@ public final class LuceneContentRetriever implements ContentRetriever {
         private Directory directory;
         private EmbeddingModel embeddingModel;
         private boolean onlyMatches;
+        private boolean luceneQuerySyntax;
         private int maxResults;
         private int maxTokens;
         private double minScore;
@@ -256,6 +277,7 @@ public final class LuceneContentRetriever implements ContentRetriever {
         private LuceneContentRetrieverBuilder() {
             // Set defaults
             onlyMatches = true;
+            luceneQuerySyntax = false;
             maxResults = 10;
             maxTokens = Integer.MAX_VALUE;
             minScore = 0;
@@ -306,6 +328,17 @@ public final class LuceneContentRetriever implements ContentRetriever {
          */
         public LuceneContentRetrieverBuilder embeddingModel(EmbeddingModel embeddingModel) {
             this.embeddingModel = embeddingModel;
+            return this;
+        }
+
+        /**
+         * Reads the query text as Lucene query syntax, with wildcards, field names and operators such as
+         * AND and OR. By default, the query text is searched as plain text.
+         *
+         * @return Builder
+         */
+        public LuceneContentRetrieverBuilder luceneQuerySyntax() {
+            luceneQuerySyntax = true;
             return this;
         }
 
