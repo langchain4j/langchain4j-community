@@ -49,7 +49,7 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                 // create a `retrievalQuery` which returns empty result (but with the same column as the fulltext one)
                 // and a `fullTextRetrievalQuery` returning results
                 // so that we know that the result are all coming from full-text query
-                .retrievalQuery(" AND node.nonexistent IS NOT NULL " + retrievalQuery)
+                .retrievalQuery("MATCH (node) WHERE node.nonexistent IS NOT NULL " + retrievalQuery)
                 .fullTextRetrievalQuery(retrievalQuery)
                 .build();
 
