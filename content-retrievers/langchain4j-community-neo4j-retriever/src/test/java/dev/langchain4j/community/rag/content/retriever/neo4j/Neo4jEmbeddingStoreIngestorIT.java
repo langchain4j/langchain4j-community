@@ -36,7 +36,7 @@ import org.neo4j.driver.Session;
 import org.neo4j.driver.Value;
 
 @ExtendWith(MockitoExtension.class)
-public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestorBaseTest {
+public class Neo4jEmbeddingStoreIngestorIT extends Neo4jEmbeddingStoreIngestorBaseTest {
 
     @Mock
     private ChatModel chatLanguageModel;

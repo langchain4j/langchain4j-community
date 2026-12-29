@@ -27,7 +27,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-public class Neo4jEmbeddingStoreIngestorQAChainTest extends Neo4jEmbeddingStoreIngestorBaseTest {
+public class Neo4jEmbeddingStoreIngestorQAChainIT extends Neo4jEmbeddingStoreIngestorBaseTest {
     @Mock
     private ChatModel chatLanguageModel;
 

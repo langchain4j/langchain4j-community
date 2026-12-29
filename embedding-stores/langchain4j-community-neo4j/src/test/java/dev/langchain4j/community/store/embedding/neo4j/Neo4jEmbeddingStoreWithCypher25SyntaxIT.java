@@ -15,7 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-class Neo4jEmbeddingStoreWith2026SyntaxTest extends Neo4jEmbeddingStoreBaseTest {
+class Neo4jEmbeddingStoreWithCypher25SyntaxIT extends Neo4jEmbeddingStoreBaseTest {
 
     private final MatchSearchClauseStrategy matchSearchClauseStrategy = new MatchSearchClauseStrategy();
 

@@ -1,7 +1,7 @@
 package dev.langchain4j.community.rag.content.retriever.neo4j;
 
-import static dev.langchain4j.community.rag.content.retriever.neo4j.Neo4jEmbeddingStoreIngestorTest.hypotheticalQuestionIngestorCommon;
-import static dev.langchain4j.community.rag.content.retriever.neo4j.Neo4jEmbeddingStoreIngestorTest.summaryGraphIngestorCommon;
+import static dev.langchain4j.community.rag.content.retriever.neo4j.Neo4jEmbeddingStoreIngestorIT.hypotheticalQuestionIngestorCommon;
+import static dev.langchain4j.community.rag.content.retriever.neo4j.Neo4jEmbeddingStoreIngestorIT.summaryGraphIngestorCommon;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.model.openai.OpenAiChatModelName.GPT_4_O_MINI;
 import static org.assertj.core.api.Assertions.assertThat;

@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
-class Neo4jEmbeddingStoreTest extends Neo4jEmbeddingStoreBaseTest {
+class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
 
     @Test
     void should_add_embedding_and_check_entity_creation() {

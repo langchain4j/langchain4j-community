@@ -5,7 +5,7 @@ import static org.neo4j.driver.Values.ofString;
 
 import org.junit.jupiter.api.Test;
 
-class Neo4jEmbeddingStoreSchemaCreationTest extends Neo4jEmbeddingStoreBaseTest {
+class Neo4jEmbeddingStoreSchemaCreationIT extends Neo4jEmbeddingStoreBaseTest {
 
     @Test
     void should_create_vector_index_if_not_existing() {
