@@ -1,7 +1,11 @@
 package dev.langchain4j.community.rag.content.retriever.neo4j;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -16,9 +20,11 @@ import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 /**
  * Checks the queries sent by the writer, without a database.
@@ -107,6 +113,30 @@ class KnowledgeGraphWriterTest {
                 .contains(" MERGE (source:`100%s` {id: row.id}) MERGE (d)-[:`50%d`]->(source) ");
     }
 
+    @Test
+    void should_restore_the_query_of_the_store() {
+        Map<String, Object> storeParams = Map.of("key", "value");
+        Neo4jEmbeddingStore embeddingStore = mock(Neo4jEmbeddingStore.class);
+        when(embeddingStore.getLabel()).thenReturn("Custom");
+        when(embeddingStore.getEntityCreationQuery()).thenReturn("CREATE (:%1$s)");
+        when(embeddingStore.getAdditionalParams()).thenReturn(storeParams);
+        doThrow(new RuntimeException("not available")).when(embeddingStore).addAll(any(), any(), any());
+
+        KnowledgeGraphWriter writer = KnowledgeGraphWriter.builder()
+                .graph(graph)
+                .embeddingStore(embeddingStore)
+                .embeddingModel(EMBEDDING_MODEL)
+                .build();
+
+        assertThatThrownBy(() -> writer.addGraphDocuments(List.of(GRAPH_DOCUMENT), true))
+                .hasMessage("not available");
+
+        InOrder inOrder = inOrder(embeddingStore);
+        inOrder.verify(embeddingStore).addAll(any(), any(), any());
+        inOrder.verify(embeddingStore).setEntityCreationQuery("CREATE (:%1$s)");
+        inOrder.verify(embeddingStore).setAdditionalParams(storeParams);
+    }
+
     private String nodeImportQuery(KnowledgeGraphWriter writer, boolean includeSource) {
         writer.addGraphDocuments(List.of(GRAPH_DOCUMENT), includeSource);
 
@@ -131,7 +161,7 @@ class KnowledgeGraphWriterTest {
                 .addGraphDocuments(List.of(GRAPH_DOCUMENT), true);
 
         ArgumentCaptor<String> template = ArgumentCaptor.forClass(String.class);
-        verify(embeddingStore).setEntityCreationQuery(template.capture());
-        return template.getValue().formatted("label", "idProperty", "props", "embeddingRow");
+        verify(embeddingStore, times(2)).setEntityCreationQuery(template.capture());
+        return template.getAllValues().get(0).formatted("label", "idProperty", "props", "embeddingRow");
     }
 }

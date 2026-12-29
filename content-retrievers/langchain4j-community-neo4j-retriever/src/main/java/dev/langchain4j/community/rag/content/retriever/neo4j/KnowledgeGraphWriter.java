@@ -166,12 +166,6 @@ public class KnowledgeGraphWriter {
             return;
         }
 
-        if (includeSource) {
-            final Node entity = entity();
-            embeddingStore.setEntityCreationQuery(writeRowTemplate(mergeEntities(entity, true), entity));
-            embeddingStore.setAdditionalParams(nodeParams);
-        }
-
         // we save the ids, otherwise it create UUID properties and the merge with import relationships doesn't work
         List<String> ids = new ArrayList<>();
         List<TextSegment> segments = new ArrayList<>();
@@ -186,7 +180,23 @@ public class KnowledgeGraphWriter {
 
         final List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
 
-        this.embeddingStore.addAll(ids, embeddings, segments);
+        if (!includeSource) {
+            this.embeddingStore.addAll(ids, embeddings, segments);
+            return;
+        }
+
+        // this query links the entities to this document only: restore the one of the store afterwards
+        final String storeQuery = embeddingStore.getEntityCreationQuery();
+        final Map<String, Object> storeParams = embeddingStore.getAdditionalParams();
+        final Node entity = entity();
+        embeddingStore.setEntityCreationQuery(writeRowTemplate(mergeEntities(entity, true), entity));
+        embeddingStore.setAdditionalParams(nodeParams);
+        try {
+            this.embeddingStore.addAll(ids, embeddings, segments);
+        } finally {
+            embeddingStore.setEntityCreationQuery(storeQuery);
+            embeddingStore.setAdditionalParams(storeParams);
+        }
     }
 
     private String getNodeImportQuery(boolean includeSource) {

@@ -296,6 +296,17 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         return fullTextRetrievalQuery;
     }
 
+    public Map<String, Object> getAdditionalParams() {
+        return additionalParams;
+    }
+
+    /**
+     * @return the custom entity creation query, or {@code null} if the default one is used
+     */
+    public String getEntityCreationQuery() {
+        return entityCreationQuery;
+    }
+
     public void setAdditionalParams(final Map<String, Object> additionalParams) {
         this.additionalParams = additionalParams;
     }
