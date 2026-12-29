@@ -13,8 +13,10 @@ import dev.langchain4j.store.embedding.filter.Filter;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("requires-cypher-25")
 class Neo4jEmbeddingStoreWithCypher25SyntaxIT extends Neo4jEmbeddingStoreBaseTest {
 
     private final MatchSearchClauseStrategy matchSearchClauseStrategy = new MatchSearchClauseStrategy();

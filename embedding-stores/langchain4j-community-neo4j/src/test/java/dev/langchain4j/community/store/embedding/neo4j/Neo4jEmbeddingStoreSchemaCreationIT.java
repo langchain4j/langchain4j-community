@@ -66,7 +66,8 @@ class Neo4jEmbeddingStoreSchemaCreationIT extends Neo4jEmbeddingStoreBaseTest {
         var properties = uniqueConstraint.get("properties").asList(ofString());
         var type = uniqueConstraint.get("type").asString();
         assertThat(properties).containsExactly("id");
-        assertThat(type).isEqualTo("UNIQUENESS");
+        // the name depends on the default Cypher version of the database
+        assertThat(type).isIn("UNIQUENESS", "NODE_PROPERTY_UNIQUENESS");
     }
 
     @Test

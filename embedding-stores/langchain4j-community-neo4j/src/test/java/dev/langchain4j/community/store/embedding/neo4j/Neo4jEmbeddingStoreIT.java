@@ -7,6 +7,7 @@ import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtil
 import static dev.langchain4j.internal.Utils.randomUUID;
 import static java.util.Arrays.asList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 import static org.assertj.core.data.Percentage.withPercentage;
 
@@ -28,7 +29,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.neo4j.driver.exceptions.ClientException;
 
 class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
 
@@ -166,6 +169,8 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
         }
     }
 
+    // the store reads the columns from the result of an EXPLAIN
+    @Tag("requires-explain-columns")
     @Test
     void should_retrieve_custom_metadata_with_match_invalid() {
         String metadataPrefix = "metadata.";
@@ -330,12 +335,10 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                 .queryEmbedding(queryEmbedding)
                 .maxResults(3)
                 .build();
-        try {
-            embeddingStore.search(embeddingSearchRequest).matches();
-            fail("should fail due to not existent index");
-        } catch (Exception e) {
-            assertThat(e.getMessage()).contains("Variable `invalid` not defined");
-        }
+        assertThatThrownBy(() -> embeddingStore.search(embeddingSearchRequest))
+                .isInstanceOfSatisfying(
+                        ClientException.class,
+                        e -> assertThat(e.code()).isEqualTo("Neo.ClientError.Statement.SyntaxError"));
     }
 
     @Test
@@ -374,12 +377,9 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                 .queryEmbedding(queryEmbedding)
                 .maxResults(3)
                 .build();
-        try {
-            embeddingStore.search(embeddingSearchRequest).matches();
-            fail("should fail due to not existent index");
-        } catch (Exception e) {
-            assertThat(e.getMessage()).contains("There is no such fulltext schema index");
-        }
+        assertThatThrownBy(() -> embeddingStore.search(embeddingSearchRequest))
+                .isInstanceOf(ClientException.class)
+                .hasMessageContaining("movie_text_non_existent");
     }
 
     @Test
