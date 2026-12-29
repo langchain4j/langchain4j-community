@@ -1,5 +1,7 @@
 package dev.langchain4j.community.store.embedding.neo4j;
 
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQuery.createChildEntity;
+import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.DEFAULT_ID_PROP;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 
 /**
@@ -29,35 +31,23 @@ public class HypotheticalQuestionGraphIngestor extends Neo4jEmbeddingStoreIngest
 
     public static class Builder extends Neo4jEmbeddingStoreIngestor.Builder {
 
-        private static final String DEFAULT_RETRIEVAL_QUERY =
-                """
+        private static final String DEFAULT_RETRIEVAL_QUERY = """
                         MATCH (node)<-[:HAS_QUESTION]-(parent)
                         WITH parent, max(score) AS score, node // deduplicate parents
                         RETURN parent.text AS text, score, properties(node) AS metadata
                          ORDER BY score DESC
                         LIMIT $maxResults""";
 
+        private static final String DEFAULT_LABEL = "Child";
         private static final String DEFAULT_PARENT_QUERY =
-                """
-                            UNWIND $rows AS question
-                            MATCH (p:QuestionChunk {parentId: $parentId})
-                            WITH p, question
-                            CREATE (q:%1$s {%2$s: question.%2$s})
-                            SET q += question.%3$s
-                            MERGE (q)<-[:HAS_QUESTION]-(p)
-                            WITH q, question
-                            CALL db.create.setNodeVectorProperty(q, $embeddingProperty, question.%4$s)
-                            RETURN count(*)
-                        """;
+                createChildEntity("QuestionChunk", "HAS_QUESTION", DEFAULT_LABEL, DEFAULT_ID_PROP);
 
-        private static final String DEFAULT_SYSTEM_PROMPT =
-                """
+        private static final String DEFAULT_SYSTEM_PROMPT = """
                         You are generating hypothetical questions based on the information found in the text.
                         Make sure to provide full context in the generated questions.
                         """;
 
-        private static final String DEFAULT_USER_PROMPT =
-                """
+        private static final String DEFAULT_USER_PROMPT = """
                         Use the given format to generate hypothetical questions from the following input:
                         {{input}}
 
@@ -70,7 +60,7 @@ public class HypotheticalQuestionGraphIngestor extends Neo4jEmbeddingStoreIngest
                     .driver(driver)
                     .retrievalQuery(DEFAULT_RETRIEVAL_QUERY)
                     .entityCreationQuery(DEFAULT_PARENT_QUERY)
-                    .label("Child")
+                    .label(DEFAULT_LABEL)
                     .indexName("child_embedding_index")
                     .dimension(384)
                     .build();

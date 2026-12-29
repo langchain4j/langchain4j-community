@@ -1,5 +1,7 @@
 package dev.langchain4j.community.store.embedding.neo4j;
 
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQuery.createChildEntity;
+import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.DEFAULT_ID_PROP;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 
 /**
@@ -28,36 +30,27 @@ public class SummaryGraphIngestor extends Neo4jEmbeddingStoreIngestor {
     }
 
     public static class Builder extends Neo4jEmbeddingStoreIngestor.Builder {
-        private static final String DEFAULT_RETRIEVAL =
-                """
+        private static final String DEFAULT_RETRIEVAL = """
                         MATCH (node)<-[:HAS_SUMMARY]-(parent)
                         WITH parent, max(score) AS score, node // deduplicate parents
                         RETURN parent.text AS text, score, properties(node) AS metadata
                         ORDER BY score DESC
                         LIMIT $maxResults""";
 
-        private static final String DEFAULT_SYSTEM_PROMPT =
-                """
+        private static final String DEFAULT_SYSTEM_PROMPT = """
                         You are generating concise and accurate summaries based on the information found in the text.
                         """;
 
-        private static final String DEFAULT_USER_PROMPT =
-                """
+        private static final String DEFAULT_USER_PROMPT = """
                         Generate a summary of the following input:
                         {{input}}
 
                         Summary:
                         """;
 
+        private static final String DEFAULT_LABEL = "Summary";
         private static final String DEFAULT_PARENT_QUERY =
-                """
-                        UNWIND $rows AS row
-                        MATCH (p:SummaryChunk {parentId: $parentId})
-                        CREATE (p)-[:HAS_SUMMARY]->(u:%1$s {%2$s: row.%2$s})
-                        SET u += row.%3$s
-                        WITH row, u
-                        CALL db.create.setNodeVectorProperty(u, $embeddingProperty, row.%4$s)
-                        RETURN count(*)""";
+                createChildEntity("SummaryChunk", "HAS_SUMMARY", DEFAULT_LABEL, DEFAULT_ID_PROP);
         private static final String DEFAULT_CHUNK_CREATION_QUERY = "CREATE (:SummaryChunk $metadata)";
 
         private Neo4jEmbeddingStore defaultEmbeddingStore() {
@@ -65,7 +58,7 @@ public class SummaryGraphIngestor extends Neo4jEmbeddingStoreIngestor {
                     .driver(driver)
                     .retrievalQuery(DEFAULT_RETRIEVAL)
                     .entityCreationQuery(DEFAULT_PARENT_QUERY)
-                    .label("Summary")
+                    .label(DEFAULT_LABEL)
                     .indexName("summary_embedding_index")
                     .dimension(384)
                     .build();

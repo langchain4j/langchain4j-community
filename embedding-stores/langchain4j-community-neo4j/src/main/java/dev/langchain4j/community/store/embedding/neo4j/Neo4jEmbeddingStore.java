@@ -79,6 +79,13 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
 
     private static final Logger log = LoggerFactory.getLogger(Neo4jEmbeddingStore.class);
 
+    /**
+     * The former default entity creation query, as a {@link String#format} template.
+     *
+     * @deprecated the default query is now built by the store: leave {@link Builder#entityCreationQuery(String)} unset
+     * to use it. Custom templates are still supported.
+     */
+    @Deprecated
     public static final String ENTITIES_CREATION = """
                     UNWIND $rows AS row
                     MERGE (u:%1$s {%2$s: row.%2$s})
@@ -86,6 +93,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
                     WITH row, u
                     CALL db.create.setNodeVectorProperty(u, $embeddingProperty, row.%4$s)
                     RETURN count(*)""";
+
     public static final String INDEX_ALREADY_EXISTS_ERROR = """
                     It's not possible to create an index for the label `%s` and the property `%s`,
                     as there is another index with name `%s` with different labels: `%s` and properties `%s`.
@@ -144,7 +152,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
      * @param fullTextRetrievalQuery the optional full-text retrieval query (default: {@code retrievalQuery})
      * @param autoCreateFullText     if true, it will auto create the full-text index if not exists (default: false)
      * @param initializeSchema       if true, it will create vector index and constraints (default: true)
-     * @param entityCreationQuery    the optional entity creation query (default: {@link Neo4jEmbeddingStore#ENTITIES_CREATION})
+     * @param entityCreationQuery    the optional entity creation query, see {@link Builder#entityCreationQuery(String)}
      * @param additionalParams       the additional entity creation parameters (default: empty maps)
      * @param searchStrategy         the searchStrategy (default: VectorFunctionStrategy)
      * @param filterMetadata         list of metadata keys to include in the vector index for native filtering (MATCH_SEARCH_CLAUSE)
@@ -217,7 +225,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         this.fullTextQuery = fullTextQuery;
         this.fullTextRetrievalQuery = getOrDefault(fullTextRetrievalQuery, this.retrievalQuery);
 
-        this.entityCreationQuery = getOrDefault(entityCreationQuery, ENTITIES_CREATION);
+        this.entityCreationQuery = entityCreationQuery;
 
         if (initializeSchema) {
             createSchema();
@@ -442,6 +450,14 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         }
     }
 
+    String entityCreationStatement() {
+        if (this.entityCreationQuery == null) {
+            return EntityCreationQuery.mergeEntity(this.label, this.idProperty);
+        }
+        return String.format(
+                this.entityCreationQuery, this.sanitizedLabel, this.sanitizedIdProperty, PROPS, EMBEDDINGS_ROW_KEY);
+    }
+
     /*
     Private methods
     */
@@ -475,16 +491,10 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
 
     private void bulk(List<String> ids, List<Embedding> embeddings, List<TextSegment> embedded) {
         Stream<List<Map<String, Object>>> rowsBatched = getRowsBatched(this, ids, embeddings, embedded);
+        String statement = entityCreationStatement();
 
         try (Session session = session()) {
             rowsBatched.forEach(rows -> {
-                String statement = String.format(
-                        this.entityCreationQuery,
-                        this.sanitizedLabel,
-                        this.sanitizedIdProperty,
-                        PROPS,
-                        EMBEDDINGS_ROW_KEY);
-
                 Map<String, Object> params = new HashMap<>();
                 params.put("rows", rows);
                 params.put("embeddingProperty", this.embeddingProperty);
@@ -708,7 +718,10 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         }
 
         /**
-         * @param entityCreationQuery the optional entity creation query (default: {@link Neo4jEmbeddingStore#ENTITIES_CREATION})
+         * @param entityCreationQuery the optional entity creation query, a {@link String#format} template which receives
+         *                            the label ({@code %1$s}), the id property ({@code %2$s}), the row key of the other
+         *                            properties ({@code %3$s}) and the row key of the embedding ({@code %4$s}).
+         *                            By default, the entity is merged by its id property.
          */
         public Builder entityCreationQuery(String entityCreationQuery) {
             this.entityCreationQuery = entityCreationQuery;

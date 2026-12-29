@@ -1,5 +1,7 @@
 package dev.langchain4j.community.store.embedding.neo4j;
 
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQuery.createChildEntity;
+import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.DEFAULT_ID_PROP;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 
 import dev.langchain4j.data.segment.TextSegment;
@@ -31,8 +33,7 @@ public class ParentChildGraphIngestor extends Neo4jEmbeddingStoreIngestor {
     }
 
     public static class Builder extends Neo4jEmbeddingStoreIngestor.Builder {
-        private static final String DEFAULT_RETRIEVAL =
-                """
+        private static final String DEFAULT_RETRIEVAL = """
                         MATCH (node)<-[:HAS_CHILD]-(parent)
                         WITH parent, collect(node.text) AS chunks, max(score) AS score
                         RETURN parent.text + reduce(r = "", c in chunks | r + "\\n\\n" + c) AS text,
@@ -41,15 +42,9 @@ public class ParentChildGraphIngestor extends Neo4jEmbeddingStoreIngestor {
                         ORDER BY score DESC
                         LIMIT $maxResults""";
 
+        private static final String DEFAULT_LABEL = "Child";
         private static final String DEFAULT_PARENT_QUERY =
-                """
-                        UNWIND $rows AS row
-                        MATCH (p:ParentChunk {parentId: $parentId})
-                        CREATE (p)-[:HAS_CHILD]->(u:%1$s {%2$s: row.%2$s})
-                        SET u += row.%3$s
-                        WITH row, u
-                        CALL db.create.setNodeVectorProperty(u, $embeddingProperty, row.%4$s)
-                        RETURN count(*)""";
+                createChildEntity("ParentChunk", "HAS_CHILD", DEFAULT_LABEL, DEFAULT_ID_PROP);
         private static final String DEFAULT_CHUNK_CREATION_QUERY = "CREATE (:ParentChunk $metadata)";
 
         private EmbeddingStore<TextSegment> defaultEmbeddingStore() {
@@ -57,7 +52,7 @@ public class ParentChildGraphIngestor extends Neo4jEmbeddingStoreIngestor {
                     .driver(driver)
                     .retrievalQuery(DEFAULT_RETRIEVAL)
                     .entityCreationQuery(DEFAULT_PARENT_QUERY)
-                    .label("Child")
+                    .label(DEFAULT_LABEL)
                     .indexName("child_embedding_index")
                     .dimension(384)
                     .build();
