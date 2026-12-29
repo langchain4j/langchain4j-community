@@ -106,4 +106,34 @@ class Neo4jEmbeddingStoreWith2026SyntaxTest extends Neo4jEmbeddingStoreBaseTest 
         assertThat(result.matches()).hasSize(1);
         assertThat(result.matches().get(0).embedded().text()).isEqualTo("Apple Pie");
     }
+
+    @Test
+    void should_filter_results_with_a_retrieval_query_starting_with_a_condition() {
+        List<TextSegment> segments =
+                List.of(TextSegment.from("first"), TextSegment.from("second"), TextSegment.from("third"));
+
+        for (String keyword : List.of("WHERE", "AND")) {
+            clearStore();
+            EmbeddingStore<TextSegment> gqlStore = Neo4jEmbeddingStore.builder()
+                    .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                    .dimension(384)
+                    .label("GqlDocCondition")
+                    .indexName("new_syntax_4")
+                    .searchStrategy(matchSearchClauseStrategy)
+                    .retrievalQuery(
+                            keyword
+                                    + " node.text = 'first' OR node.text = 'second' RETURN properties(node) AS metadata, node.text AS text, node.embedding AS embedding, node.id AS id, score")
+                    .build();
+            gqlStore.addAll(embeddingModel.embedAll(segments).content(), segments);
+
+            EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                    .queryEmbedding(embeddingModel.embed("first").content())
+                    .maxResults(10)
+                    .build();
+            assertThat(gqlStore.search(request).matches())
+                    .as(keyword)
+                    .extracting(match -> match.embedded().text())
+                    .containsExactlyInAnyOrder("first", "second");
+        }
+    }
 }

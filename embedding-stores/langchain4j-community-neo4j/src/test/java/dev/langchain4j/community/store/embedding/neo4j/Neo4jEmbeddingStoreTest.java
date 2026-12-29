@@ -110,6 +110,61 @@ class Neo4jEmbeddingStoreTest extends Neo4jEmbeddingStoreBaseTest {
     }
 
     @Test
+    void should_filter_results_with_a_retrieval_query_starting_with_a_condition() {
+        List<TextSegment> segments = List.of(
+                TextSegment.from("first", Metadata.from(METADATA_KEY, "a")),
+                TextSegment.from("second", Metadata.from(METADATA_KEY, "b")),
+                TextSegment.from("third", Metadata.from(METADATA_KEY, "a")));
+        Embedding queryEmbedding = embeddingModel.embed("first").content();
+
+        for (String keyword : List.of("WHERE", "AND")) {
+            clearStore();
+            embeddingStore = Neo4jEmbeddingStore.builder()
+                    .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                    .dimension(384)
+                    .label("LabelWithCondition")
+                    .indexName("idxWithCondition")
+                    .retrievalQuery(
+                            keyword
+                                    + " node.text = 'first' OR node.text = 'second' RETURN properties(node) AS metadata, node.text AS text, node.embedding AS embedding, node.id AS id, score")
+                    .build();
+            embeddingStore.addAll(embeddingModel.embedAll(segments).content(), segments);
+
+            // with the vector index
+            EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                    .queryEmbedding(queryEmbedding)
+                    .maxResults(10)
+                    .build();
+            assertThat(embeddingStore.search(request).matches())
+                    .as(keyword)
+                    .extracting(match -> match.embedded().text())
+                    .containsExactlyInAnyOrder("first", "second");
+
+            // the minimum score still applies to both sides of the OR
+            EmbeddingSearchRequest requestWithMinScore = EmbeddingSearchRequest.builder()
+                    .queryEmbedding(queryEmbedding)
+                    .maxResults(10)
+                    .minScore(0.99)
+                    .build();
+            assertThat(embeddingStore.search(requestWithMinScore).matches())
+                    .as(keyword)
+                    .extracting(match -> match.embedded().text())
+                    .containsExactly("first");
+
+            // with a metadata filter
+            EmbeddingSearchRequest requestWithFilter = EmbeddingSearchRequest.builder()
+                    .queryEmbedding(queryEmbedding)
+                    .maxResults(10)
+                    .filter(new IsEqualTo(METADATA_KEY, "a"))
+                    .build();
+            assertThat(embeddingStore.search(requestWithFilter).matches())
+                    .as(keyword)
+                    .extracting(match -> match.embedded().text())
+                    .containsExactly("first");
+        }
+    }
+
+    @Test
     void should_retrieve_custom_metadata_with_match_invalid() {
         String metadataPrefix = "metadata.";
         String labelName = "CustomLabelName";

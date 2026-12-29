@@ -101,6 +101,12 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
                     Please provide another indexName to create the vector index, or delete the existing one""";
     public static final String COLUMNS_NOT_ALLOWED_ERR = "There are columns not allowed in the search query: ";
 
+    /**
+     * Replaces the WHERE, or the AND, at the beginning of a retrieval query: the search can already have a WHERE, and
+     * its condition must not be mixed with the one of the user.
+     */
+    static final String FILTER_RESULTS = "WITH node, score WHERE";
+
     /* Neo4j Java Driver settings */
     private final Driver driver;
     private final SessionConfig config;
@@ -445,13 +451,15 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
      * for example "MATCH (node)-[:REL]->(otherNode) RETURN properties(otherNode) AS metadata, score"
      * Given that the `returning()` Cypher-DSL method prepend a "RETURN " to the statement,
      * we sanitize the query by replacing "RETURN MATCH ... RETURN ..." with "MATCH ... RETURN ..." and so on.
-     * We just check MATCH, CALL, WHERE and RETURN since the other clauses (e.g. "SET")
+     * It can also start with a condition on the results, for example "WHERE node.key = 'value' RETURN ...",
+     * or "AND node.key = 'value' RETURN ...": see {@link #FILTER_RESULTS}.
+     * We just check MATCH, CALL, WHERE, AND and RETURN since the other clauses (e.g. "SET")
      * should not be passed as they perform write operations, not read operations
      */
     String getRender(Statement statement) {
         final String input = Renderer.getDefaultRenderer().render(statement);
         return input.replaceAll("(?i)RETURN\\s+MATCH", "MATCH")
-                .replaceAll("(?i)RETURN\\s+WHERE", "WHERE")
+                .replaceAll("(?i)RETURN\\s+(WHERE|AND)\\b", FILTER_RESULTS)
                 .replaceAll("(?i)RETURN\\s+CALL", "CALL")
                 .replaceAll("(?i)RETURN\\s+RETURN", "RETURN");
     }
