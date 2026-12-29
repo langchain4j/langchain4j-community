@@ -132,6 +132,38 @@ class Neo4jKnowledgeGraphWriterTest extends Neo4jKnowledgeGraphWriterBaseTest {
     }
 
     @Test
+    void testKnowledgeGraphWithEmbeddingStoreAndCustomIdProperty() {
+        testKnowledgeGraphWithEmbeddingStoreAndCustomIdPropertyCommon(false);
+    }
+
+    @Test
+    void testKnowledgeGraphWithEmbeddingStoreAndCustomIdPropertyAndIncludeSource() {
+        testKnowledgeGraphWithEmbeddingStoreAndCustomIdPropertyCommon(true);
+    }
+
+    private static void testKnowledgeGraphWithEmbeddingStoreAndCustomIdPropertyCommon(boolean includeSource) {
+        final Neo4jEmbeddingStore embeddingStore = Neo4jEmbeddingStore.builder()
+                .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                .dimension(384)
+                .label(LABEL_CUSTOM)
+                .idProperty(CUSTOM_ID)
+                .build();
+
+        testKnowledgeGraphWithEmbeddingStoreCommon(embeddingStore, includeSource);
+
+        // the relationships are between the entities written by the store, not between new ones
+        final List<String> ids =
+                neo4jGraph.executeRead("MATCH (e:Custom) RETURN e.%s AS id".formatted(SANITIZED_CUSTOM_ID)).stream()
+                        .map(i -> i.get("id").asString())
+                        .toList();
+        assertThat(ids)
+                .containsExactlyInAnyOrderElementsOf(graphDocs.stream()
+                        .flatMap(i -> i.nodes().stream())
+                        .map(GraphNode::id)
+                        .toList());
+    }
+
+    @Test
     void testKnowledgeGraphWithEmbeddingStoreLinksOnlyEntitiesAddedWithTheirSource() {
         final Neo4jEmbeddingStore embeddingStore = Neo4jEmbeddingStore.builder()
                 .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)

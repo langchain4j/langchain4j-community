@@ -56,6 +56,7 @@ public class KnowledgeGraphWriter {
     final String idProperty;
     final String sanitizedIdProperty;
     final String textProperty;
+    private final String rowIdKey;
 
     private final Neo4jGraph graph;
     private final Neo4jEmbeddingStore embeddingStore;
@@ -82,7 +83,9 @@ public class KnowledgeGraphWriter {
         this.label = storeIsNull ? getOrDefault(label, DEFAULT_LABEL) : this.embeddingStore.getLabel();
         this.relType = unquote(getOrDefault(relType, DEFAULT_REL_TYPE));
 
-        this.idProperty = getOrDefault(idProperty, DEFAULT_ID_PROP);
+        // the store has its own id property, for the entities and in the rows it writes
+        this.rowIdKey = storeIsNull ? DEFAULT_ID_PROP : this.embeddingStore.getIdProperty();
+        this.idProperty = getOrDefault(idProperty, this.rowIdKey);
         this.textProperty = getOrDefault(textProperty, DEFAULT_TEXT_PROP);
         this.constraintName = getOrDefault(constraintName, DEFAULT_CONS_NAME);
 
@@ -210,7 +213,7 @@ public class KnowledgeGraphWriter {
     }
 
     private Node entity() {
-        return node(label).named("source").withProperties(idProperty, property(ROW, "id"));
+        return node(label).named("source").withProperties(idProperty, property(ROW, rowIdKey));
     }
 
     /**
@@ -268,6 +271,7 @@ public class KnowledgeGraphWriter {
 
         /**
          * @param idProperty the entity id, to be used with {@link #addGraphDocuments(List, boolean)}
+         *                   (default: the id property of the {@code embeddingStore}, or "id" without it)
          */
         public Builder idProperty(String idProperty) {
             this.idProperty = idProperty;

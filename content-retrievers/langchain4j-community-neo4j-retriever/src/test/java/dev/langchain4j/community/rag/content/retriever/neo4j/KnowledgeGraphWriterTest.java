@@ -99,7 +99,7 @@ class KnowledgeGraphWriterTest {
 
     @Test
     void should_store_embeddings_of_nodes_linked_to_their_document() {
-        assertThat(entityCreationQuery("Custom", "HAS_ENTITY"))
+        assertThat(entityCreationQuery("Custom", "id", "HAS_ENTITY"))
                 .isEqualTo("MERGE (d:`Document` {id: $document.metadata.id})"
                         + " SET d.text = $document.text SET d += $document.metadata"
                         + " WITH d UNWIND $rows AS row MERGE (source:`Custom` {id: row.id})"
@@ -108,8 +108,15 @@ class KnowledgeGraphWriterTest {
     }
 
     @Test
+    void should_use_the_id_property_of_the_store() {
+        assertThat(entityCreationQuery("Custom", "my id", "HAS_ENTITY"))
+                .startsWith("MERGE (d:`Document` {`my id`: $document.metadata.`my id`})")
+                .contains(" MERGE (source:`Custom` {`my id`: row.`my id`}) ");
+    }
+
+    @Test
     void should_store_embeddings_when_names_contain_a_percent_sign() {
-        assertThat(entityCreationQuery("100%s", "50%d"))
+        assertThat(entityCreationQuery("100%s", "id", "50%d"))
                 .contains(" MERGE (source:`100%s` {id: row.id}) MERGE (d)-[:`50%d`]->(source) ");
     }
 
@@ -118,6 +125,7 @@ class KnowledgeGraphWriterTest {
         Map<String, Object> storeParams = Map.of("key", "value");
         Neo4jEmbeddingStore embeddingStore = mock(Neo4jEmbeddingStore.class);
         when(embeddingStore.getLabel()).thenReturn("Custom");
+        when(embeddingStore.getIdProperty()).thenReturn("id");
         when(embeddingStore.getEntityCreationQuery()).thenReturn("CREATE (:%1$s)");
         when(embeddingStore.getAdditionalParams()).thenReturn(storeParams);
         doThrow(new RuntimeException("not available")).when(embeddingStore).addAll(any(), any(), any());
@@ -148,9 +156,10 @@ class KnowledgeGraphWriterTest {
     /**
      * The query run by the embedding store, which formats the template set by the writer.
      */
-    private String entityCreationQuery(String storeLabel, String relType) {
+    private String entityCreationQuery(String storeLabel, String storeIdProperty, String relType) {
         Neo4jEmbeddingStore embeddingStore = mock(Neo4jEmbeddingStore.class);
         when(embeddingStore.getLabel()).thenReturn(storeLabel);
+        when(embeddingStore.getIdProperty()).thenReturn(storeIdProperty);
 
         KnowledgeGraphWriter.builder()
                 .graph(graph)
