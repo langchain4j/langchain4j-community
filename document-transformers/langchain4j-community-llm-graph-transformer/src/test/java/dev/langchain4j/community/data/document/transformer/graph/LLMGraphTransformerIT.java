@@ -26,11 +26,10 @@ import org.slf4j.LoggerFactory;
 
 @EnabledIfEnvironmentVariable(named = "OPENAI_API_KEY", matches = ".+")
 class LLMGraphTransformerIT {
-    
+
     private static final Logger log = LoggerFactory.getLogger(LLMGraphTransformerIT.class);
 
-    private static final String EXAMPLES_PROMPT =
-            """
+    private static final String EXAMPLES_PROMPT = """
                     [
                        {
                           "tail":"Microsoft",
@@ -155,7 +154,8 @@ class LLMGraphTransformerIT {
         List<GraphDocument> documents2 = build2.transformAll(docs);
         Stream<String> expectedNodes = Stream.of(cat, keanu, lino, goku, hajime, levi, table, matrix, vac, db, aot);
         assertThat(documents2).hasSize(5);
-        graphDocsAssertions(documents2, expectedNodes, Stream.of("acted", "acted", "acted", "acted", "wr.", "on"));
+        // without allowed relationships the model chooses the names, e.g. ACTED_IN or ACTS_IN
+        graphDocsAssertions(documents2, expectedNodes, Stream.of("act", "act", "act", "act", "wr.", "on"));
 
         LLMGraphTransformer transformer = LLMGraphTransformer.builder()
                 .model(model)
@@ -199,7 +199,7 @@ class LLMGraphTransformerIT {
 
         assertThat(graphDocs).hasSize(1);
         Stream<String> expectedNodeElements = Stream.of("matrix", "keanu", "beirut");
-        Stream<String> expectedEdgeElements = Stream.of("acted", "born");
+        Stream<String> expectedEdgeElements = Stream.of("act", "born");
         graphDocsAssertions(graphDocs, expectedNodeElements, expectedEdgeElements);
     }
 
