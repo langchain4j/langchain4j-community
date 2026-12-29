@@ -1,6 +1,6 @@
 package dev.langchain4j.community.store.embedding.neo4j;
 
-import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQuery.createChildEntity;
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQueries.createChildEntity;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.DEFAULT_ID_PROP;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 

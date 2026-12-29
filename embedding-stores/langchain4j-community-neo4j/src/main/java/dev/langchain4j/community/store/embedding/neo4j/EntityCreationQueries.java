@@ -1,5 +1,6 @@
 package dev.langchain4j.community.store.embedding.neo4j;
 
+import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingStoreIngestor.DEFAULT_PARENT_ID_KEY;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.EMBEDDINGS_ROW_KEY;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.PROPS;
 import static org.neo4j.cypherdsl.core.Cypher.asterisk;
@@ -23,12 +24,12 @@ import org.neo4j.cypherdsl.core.renderer.Renderer;
  * Labels and property names are passed unescaped: Cypher-DSL quotes them when rendering.
  */
 @Internal
-class EntityCreationQuery {
+class EntityCreationQueries {
 
     private static final SymbolicName ROW = name("row");
     private static final String ENTITY = "u";
 
-    private EntityCreationQuery() throws InstantiationException {
+    private EntityCreationQueries() throws InstantiationException {
         throw new InstantiationException("Cannot instantiate utility class.");
     }
 
@@ -42,13 +43,21 @@ class EntityCreationQuery {
 
     /**
      * Creates the entity and links it to the existing parent whose {@code parentId} is {@code $parentId}.
+     * <p>
+     * The result is meant for {@link Neo4jEmbeddingStore.Builder#entityCreationQuery(String)}, which expects a
+     * {@link String#format} template: any {@code %} is escaped.
      */
     static String createChildEntity(String parentLabel, String relationshipType, String label, String idProperty) {
-        Node parent = node(parentLabel).named("p").withProperties("parentId", parameter("parentId"));
+        Node parent =
+                node(parentLabel).named("p").withProperties(DEFAULT_PARENT_ID_KEY, parameter(DEFAULT_PARENT_ID_KEY));
         Node entity = entity(label, idProperty);
         return writeRow(
-                unwind(parameter("rows")).as(ROW).match(parent).create(parent.relationshipTo(entity, relationshipType)),
-                entity);
+                        unwind(parameter("rows"))
+                                .as(ROW)
+                                .match(parent)
+                                .create(parent.relationshipTo(entity, relationshipType)),
+                        entity)
+                .replace("%", "%%");
     }
 
     private static Node entity(String label, String idProperty) {

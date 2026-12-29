@@ -83,7 +83,8 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
      * The former default entity creation query, as a {@link String#format} template.
      *
      * @deprecated the default query is now built by the store: leave {@link Builder#entityCreationQuery(String)} unset
-     * to use it. Custom templates are still supported.
+     * to use it, or pass {@code null} to {@link #setEntityCreationQuery(String)} to restore it. Custom templates are
+     * still supported.
      */
     @Deprecated
     public static final String ENTITIES_CREATION = """
@@ -299,6 +300,9 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         this.additionalParams = additionalParams;
     }
 
+    /**
+     * @param entityCreationQuery see {@link Builder#entityCreationQuery(String)}, or {@code null} to restore the default
+     */
     public void setEntityCreationQuery(final String entityCreationQuery) {
         this.entityCreationQuery = entityCreationQuery;
     }
@@ -452,7 +456,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
 
     String entityCreationStatement() {
         if (this.entityCreationQuery == null) {
-            return EntityCreationQuery.mergeEntity(this.label, this.idProperty);
+            return EntityCreationQueries.mergeEntity(this.label, this.idProperty);
         }
         return String.format(
                 this.entityCreationQuery, this.sanitizedLabel, this.sanitizedIdProperty, PROPS, EMBEDDINGS_ROW_KEY);

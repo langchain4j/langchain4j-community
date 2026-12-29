@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.neo4j.driver.Session;
 
 @ExtendWith(MockitoExtension.class)
 public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestorBaseTest {
@@ -162,8 +163,7 @@ public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestor
 
     @Test
     void testRetrieverWithCustomRetrievalAndEmbeddingCreationQueryMainDocIdAndParams() {
-        String customCreationQuery =
-                """
+        String customCreationQuery = """
                 UNWIND $rows AS row
                 MATCH (p:MainDoc {customParentId: $customParentId})
                 CREATE (p)-[:REFERS_TO]->(u:%1$s {%2$s: row.%2$s})
@@ -269,6 +269,36 @@ public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestor
                         .build());
 
         hypotheticalQuestionIngestorCommon(chatLanguageModel);
+    }
+
+    @Test
+    void testHypotheticalQuestionIngestorWithDefaultStore() {
+        when(chatLanguageModel.chat(anyList()))
+                .thenReturn(ChatResponse.builder()
+                        .aiMessage(AiMessage.aiMessage("Who is John Doe?"))
+                        .build());
+
+        HypotheticalQuestionGraphIngestor.builder()
+                .embeddingModel(embeddingModel)
+                .driver(driver)
+                .documentSplitter(new DocumentBySentenceSplitter(100, 0))
+                .questionModel(chatLanguageModel)
+                .build()
+                .ingest(getDocumentMiscTopics());
+
+        try (Session session = driver.session()) {
+            int chunks = session.run("MATCH (p:QuestionChunk) RETURN count(p) AS count")
+                    .single()
+                    .get("count")
+                    .asInt();
+            int linkedQuestions = session.run("""
+                            MATCH (:QuestionChunk)-[:HAS_QUESTION]->(q:Child)
+                            WHERE q.embedding IS NOT NULL AND q.text IS NOT NULL
+                            RETURN count(q) AS count""").single().get("count").asInt();
+
+            assertThat(chunks).isGreaterThan(1);
+            assertThat(linkedQuestions).isEqualTo(chunks);
+        }
     }
 
     @Test

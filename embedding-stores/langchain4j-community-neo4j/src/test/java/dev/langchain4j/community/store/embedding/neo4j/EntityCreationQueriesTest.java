@@ -1,7 +1,7 @@
 package dev.langchain4j.community.store.embedding.neo4j;
 
-import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQuery.createChildEntity;
-import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQuery.mergeEntity;
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQueries.createChildEntity;
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQueries.mergeEntity;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.AfterAll;
@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 
-class EntityCreationQueryTest {
+class EntityCreationQueriesTest {
 
     private static final String WRITE_ROW = " SET u += row.props WITH row, u"
             + " CALL db.create.setNodeVectorProperty(u, $embeddingProperty, row.embeddingRow) RETURN count(*)";
@@ -33,6 +33,15 @@ class EntityCreationQueryTest {
         assertThat(createChildEntity("ParentChunk", "HAS_CHILD", "Child", "id"))
                 .isEqualTo("UNWIND $rows AS row MATCH (p:`ParentChunk` {parentId: $parentId})"
                         + " CREATE (p)-[:`HAS_CHILD`]->(u:`Child` {id: row.id})" + WRITE_ROW);
+    }
+
+    @Test
+    void should_create_child_entity_as_a_template_which_formats_to_the_same_names() {
+        Neo4jEmbeddingStore store = store("100%s", createChildEntity("50%d", "HAS_CHILD", "100%s", "id"));
+
+        assertThat(store.entityCreationStatement())
+                .startsWith("UNWIND $rows AS row MATCH (p:`50%d` {parentId: $parentId})"
+                        + " CREATE (p)-[:`HAS_CHILD`]->(u:`100%s` {id: row.id})");
     }
 
     @Test
@@ -69,6 +78,10 @@ class EntityCreationQueryTest {
         store.setEntityCreationQuery("CREATE (:%1$s)");
 
         assertThat(store.entityCreationStatement()).isEqualTo("CREATE (:Document)");
+
+        store.setEntityCreationQuery(null);
+
+        assertThat(store.entityCreationStatement()).isEqualTo(mergeEntity("Document", "id"));
     }
 
     private static Neo4jEmbeddingStore store(String label, String entityCreationQuery) {
