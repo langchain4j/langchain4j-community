@@ -80,11 +80,14 @@ class LLMGraphTransformerTest {
 
     @Test
     void should_read_an_answer_wrapped_in_backticks() {
-        String answer = "Here is the graph:\n```\n" + ANSWER + "```";
+        for (String backticks : List.of("```", "```json", "```JSON")) {
+            String answer = "Here is the graph:\n" + backticks + "\n" + ANSWER + "```";
 
-        GraphDocument graph = transformer(new FixedChatModel(answer)).build().transform(DOCUMENT);
+            GraphDocument graph =
+                    transformer(new FixedChatModel(answer)).build().transform(DOCUMENT);
 
-        assertThat(graph.relationships()).containsExactlyInAnyOrder(WROTE, ACTED_IN);
+            assertThat(graph.relationships()).as(backticks).containsExactlyInAnyOrder(WROTE, ACTED_IN);
+        }
     }
 
     @Test
