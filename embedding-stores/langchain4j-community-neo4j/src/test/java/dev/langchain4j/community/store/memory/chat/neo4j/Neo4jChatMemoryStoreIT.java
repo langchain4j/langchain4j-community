@@ -44,7 +44,9 @@ class Neo4jChatMemoryStoreIT {
 
     protected static final String USERNAME = "neo4j";
     protected static final String ADMIN_PASSWORD = "adminPass";
-    protected static final String NEO4J_VERSION = System.getProperty("neo4jVersion", "5.26");
+    // set by each failsafe execution in the pom.xml; without Maven, the tests run on the current Neo4j
+    protected static final String NEO4J_IMAGE = System.getProperty("neo4j.image", "neo4j:enterprise");
+    protected static final String RELATE_IDENTITY = System.getProperty("relate.identity", "Neo4j/current");
 
     protected static Driver driver;
     private Neo4jChatMemoryStore memoryStore;
@@ -52,7 +54,11 @@ class Neo4jChatMemoryStoreIT {
 
     @Container
     protected static Neo4jContainer<?> neo4jContainer = new Neo4jContainer<>(
-                    DockerImageName.parse("neo4j:" + NEO4J_VERSION))
+                    DockerImageName.parse(NEO4J_IMAGE).asCompatibleSubstituteFor("neo4j"))
+            .withEnv("NEO4J_ACCEPT_LICENSE_AGREEMENT", "yes")
+            // Neo4j ignores the variables of Relate, and Relate those of Neo4j
+            .withEnv("RELATE_AUTH", USERNAME + ":" + ADMIN_PASSWORD)
+            .withEnv("RELATE_IDENTITY", RELATE_IDENTITY)
             .withPlugins("apoc")
             .withAdminPassword(ADMIN_PASSWORD);
 

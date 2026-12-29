@@ -26,7 +26,6 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.TestInfo;
 import org.neo4j.cypherdsl.support.schema_name.SchemaNames;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
@@ -41,6 +40,9 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 public abstract class Neo4jEmbeddingStoreBaseTest extends EmbeddingStoreIT {
 
+    // set by each failsafe execution in the pom.xml; without Maven, the tests run on the current Neo4j
+    protected static final String NEO4J_IMAGE = System.getProperty("neo4j.image", "neo4j:enterprise");
+    protected static final String RELATE_IDENTITY = System.getProperty("relate.identity", "Neo4j/current");
     protected static final String USERNAME = "neo4j";
     protected static final String ADMIN_PASSWORD = "adminPass";
     protected static final String LABEL_TO_SANITIZE = "Label ` to \\ sanitize";
@@ -54,14 +56,12 @@ public abstract class Neo4jEmbeddingStoreBaseTest extends EmbeddingStoreIT {
     protected static Session session;
 
     @BeforeAll
-    static void beforeAll(TestInfo testInfo) {
-        // If test class name contains "2026" the default neo4j version is ""2026.x.y-enterprise"
-        // otherwise the 5.26.y-enterprise
-        String defaultVersion = testInfo.getDisplayName().contains("2026") ? "2026.01.3-enterprise" : "5.26-enterprise";
-        String version = System.getProperty("neo4jVersion", defaultVersion);
-
-        neo4jContainer = new Neo4jContainer<>(DockerImageName.parse("neo4j:" + version))
+    static void beforeAll() {
+        neo4jContainer = new Neo4jContainer<>(DockerImageName.parse(NEO4J_IMAGE).asCompatibleSubstituteFor("neo4j"))
                 .withEnv("NEO4J_ACCEPT_LICENSE_AGREEMENT", "yes")
+                // Neo4j ignores the variables of Relate, and Relate those of Neo4j
+                .withEnv("RELATE_AUTH", USERNAME + ":" + ADMIN_PASSWORD)
+                .withEnv("RELATE_IDENTITY", RELATE_IDENTITY)
                 .withAdminPassword(ADMIN_PASSWORD);
 
         neo4jContainer.start();
