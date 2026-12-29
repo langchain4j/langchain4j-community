@@ -4,6 +4,8 @@ import static dev.langchain4j.community.mcp.server.spring.McpServerProperties.CO
 
 import dev.langchain4j.agent.tool.Tool;
 import dev.langchain4j.community.mcp.server.McpServer;
+import dev.langchain4j.community.mcp.server.transport.JdkHttpMcpServerTransport;
+import dev.langchain4j.community.mcp.server.transport.McpHttpAuthenticator;
 import dev.langchain4j.community.mcp.server.transport.StdioMcpServerTransport;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -61,14 +63,57 @@ public class McpServerAutoConfiguration {
     @Bean(destroyMethod = "")
     @Lazy
     @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = CONFIG_PREFIX, name = "transport", havingValue = "stdio", matchIfMissing = true)
     public StdioMcpServerTransport stdioMcpServerTransport(McpServer server) {
         return new StdioMcpServerTransport(server);
     }
 
     @Bean
     @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = CONFIG_PREFIX, name = "transport", havingValue = "stdio", matchIfMissing = true)
     public McpServerLifecycle mcpServerLifecycle(
             ObjectProvider<StdioMcpServerTransport> transport, ConfigurableApplicationContext context) {
         return new McpServerLifecycle(transport::getObject, context);
+    }
+
+    /**
+     * Starts listening when created and stops when the context closes. The JDK HTTP server's dispatcher thread is
+     * not a daemon, so it keeps a non-web application alive. Never lazy: nothing depends on this bean, so with
+     * {@code spring.main.lazy-initialization=true} it would otherwise never be created and the server never start.
+     */
+    @Bean
+    @Lazy(false)
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = CONFIG_PREFIX, name = "transport", havingValue = "http")
+    public JdkHttpMcpServerTransport jdkHttpMcpServerTransport(
+            McpServer server, McpServerProperties properties, ObjectProvider<McpHttpAuthenticator> authenticators) {
+        McpServerProperties.Http http = properties.getHttp();
+        return JdkHttpMcpServerTransport.builder()
+                .server(server)
+                .host(http.getHost())
+                .port(http.getPort())
+                .path(http.getPath())
+                .allowedOrigins(http.getAllowedOrigins())
+                .authenticator(authenticator(http, authenticators.getIfAvailable()))
+                .maxThreads(http.getMaxThreads())
+                .virtualThreads(http.isVirtualThreads())
+                .build();
+    }
+
+    private static McpHttpAuthenticator authenticator(McpServerProperties.Http http, McpHttpAuthenticator bean) {
+        String token = http.getBearerToken();
+        if (token == null) {
+            return bean;
+        }
+        // An empty variable must not turn authentication off, and an unset one must not make the
+        // placeholder itself, which is public in every README, the token.
+        Assert.isTrue(
+                StringUtils.hasText(token) && !token.contains("${"),
+                CONFIG_PREFIX + ".http.bearer-token is blank or an unresolved placeholder: set the variable it"
+                        + " reads, or remove the property to serve without authentication");
+        Assert.isNull(
+                bean,
+                "Configure either an McpHttpAuthenticator bean or " + CONFIG_PREFIX + ".http.bearer-token, not both");
+        return McpHttpAuthenticator.bearerToken(token);
     }
 }

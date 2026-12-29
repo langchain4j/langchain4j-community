@@ -20,6 +20,12 @@
           "new": "missing-class org.springframework.context.ConfigurableApplicationContext",
           "ignore": true,
           "justification": "The Spring-specific starter intentionally accepts the owning context to select beans and close the application on EOF."
+        },
+        {
+          "code": "java.annotation.added",
+          "annotationType": "org.springframework.boot.autoconfigure.condition.ConditionalOnProperty",
+          "ignore": true,
+          "justification": "The STDIO beans are now created only when langchain4j.community.mcp.server.transport is stdio, its default, so existing configurations behave as before."
         }
       ]
     }
