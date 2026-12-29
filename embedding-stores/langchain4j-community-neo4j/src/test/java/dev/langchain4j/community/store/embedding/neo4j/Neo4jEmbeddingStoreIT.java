@@ -4,6 +4,8 @@ import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtil
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.DEFAULT_ID_PROP;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.DEFAULT_TEXT_PROP;
 import static dev.langchain4j.internal.RetryUtils.withRetry;
+import static dev.langchain4j.internal.Utils.getOrDefault;
+import static dev.langchain4j.internal.ValidationUtils.ensureNotEmpty;
 import static dev.langchain4j.model.openai.OpenAiChatModelName.GPT_4_O_MINI;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
@@ -21,6 +23,7 @@ import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.openqa.selenium.chrome.ChromeOptions;
@@ -98,12 +101,11 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
         wikiContent = wikiContent.substring(0, 5000);
 
         final String userMessage = String.format("""
-                        Can you transform the following text into Cypher statements using both nodes and relationships?
-                        Each node and relation should have a single property "id",\s
-                        and each node has an additional label named Entity
-                        The id property values should have whitespace instead of _ or other special characters.
-                        Just returns an unique query non ; separated,
-                        without the ``` wrapping.
+                        Extract the relations between the entities mentioned in the following text.
+                        Return one relation per line, formatted as: source entity | relation | target entity
+                        For example: Henry VIII | father of | Elizabeth I
+                        The names should have whitespace instead of _ or other special characters.
+                        Just return the lines, without any header, numbering or ``` wrapping.
                         ```
                         %s
                         ```
@@ -113,26 +115,37 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                 .baseUrl(System.getenv("OPENAI_BASE_URL"))
                 .apiKey(System.getenv("OPENAI_API_KEY"))
                 .organizationId(System.getenv("OPENAI_ORGANIZATION_ID"))
-                .modelName(GPT_4_O_MINI)
+                .modelName(getOrDefault(System.getenv("OPENAI_MODEL"), GPT_4_O_MINI.toString()))
                 .logRequests(true)
                 .logResponses(true)
                 .build();
 
-        // re-execute the Cypher statements in case of errors
+        // the model returns plain relations rather than Cypher, where any syntax error would invalidate the whole graph
+        final String relationsQuery = String.format("""
+                        UNWIND $relations AS relation
+                        MERGE (source:%1$s {%2$s: relation.source})
+                        MERGE (target:%1$s {%2$s: relation.target})
+                        MERGE (source)-[:RELATED_TO {%2$s: relation.name}]->(target)
+                        """, label, DEFAULT_ID_PROP);
+
+        // ask again in case of errors
         withRetry(
                 () -> {
                     session.executeWrite(
                             tx -> tx.run("MATCH (n) DETACH DELETE n").consume());
 
-                    final String generate = openAiChatModel.chat(userMessage);
+                    final List<Map<String, Object>> relations = openAiChatModel
+                            .chat(userMessage)
+                            .lines()
+                            .map(line -> line.split("\\|"))
+                            .filter(parts -> parts.length == 3)
+                            .map(parts -> Map.<String, Object>of(
+                                    "source", parts[0].trim(), "name", parts[1].trim(), "target", parts[2].trim()))
+                            .toList();
+                    ensureNotEmpty(relations, "relations");
 
-                    for (String query : generate.split(";")) {
-                        session.executeWrite(tx -> {
-                            tx.run(query).consume();
-                            return null;
-                        });
-                    }
-                    return null;
+                    return session.executeWrite(tx -> tx.run(relationsQuery, Map.of("relations", relations))
+                            .consume());
                 },
                 3);
         final List<EmbeddingMatch<TextSegment>> matchesWithFullText =
@@ -140,7 +153,7 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
         // besides `Elizabeth I`, there could be other similar nodes like `Elizabethan era`, `Elizabeth of York`,
         // `Elizabethan Religious Settlement`, ...
         assertThat(matchesWithFullText).hasSizeGreaterThanOrEqualTo(1);
-        matchesWithFullText.forEach(i -> assertThat(i.embeddingId()).contains("Elizabeth"));
+        matchesWithFullText.forEach(i -> assertThat(i.embeddingId()).containsIgnoringCase("Elizabeth"));
     }
 
     @Test
