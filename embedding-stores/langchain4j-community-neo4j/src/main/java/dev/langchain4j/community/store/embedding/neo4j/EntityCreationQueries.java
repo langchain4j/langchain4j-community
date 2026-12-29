@@ -23,9 +23,11 @@ import org.neo4j.cypherdsl.core.renderer.Renderer;
  * Labels and property names are passed unescaped: Cypher-DSL quotes them when rendering.
  */
 @Internal
-class EntityCreationQueries {
+public class EntityCreationQueries {
 
-    private static final SymbolicName ROW = name("row");
+    /** The variable of the current row, to be in scope when calling {@link #writeRowTemplate}. */
+    public static final SymbolicName ROW = name("row");
+
     private static final String ENTITY = "u";
 
     private EntityCreationQueries() throws InstantiationException {
@@ -43,21 +45,27 @@ class EntityCreationQueries {
     /**
      * Creates the entity and links it to the existing parent, found by {@code parentIdKey}: the name of both
      * the property of the parent and the query parameter with its value.
-     * <p>
-     * The result is meant for {@link Neo4jEmbeddingStore.Builder#entityCreationQuery(String)}, which expects a
-     * {@link String#format} template: any {@code %} is escaped.
+     *
+     * @return a template, see {@link #writeRowTemplate}
      */
     static String createChildEntity(
             String parentLabel, String relationshipType, String label, String idProperty, String parentIdKey) {
         Node parent = node(parentLabel).named("p").withProperties(parentIdKey, parameter(parentIdKey));
         Node entity = entity(label, idProperty);
-        return writeRow(
-                        unwind(parameter("rows"))
-                                .as(ROW)
-                                .match(parent)
-                                .create(parent.relationshipTo(entity, relationshipType)),
-                        entity)
-                .replace("%", "%%");
+        return writeRowTemplate(
+                unwind(parameter("rows")).as(ROW).match(parent).create(parent.relationshipTo(entity, relationshipType)),
+                entity);
+    }
+
+    /**
+     * Completes a statement which creates or merges the entity of each {@link #ROW}, by writing the properties and
+     * the embedding of that entity.
+     *
+     * @return a template for {@link Neo4jEmbeddingStore#setEntityCreationQuery(String)}, which goes through
+     *         {@link String#format}: any {@code %} is escaped
+     */
+    public static String writeRowTemplate(OngoingUpdate update, Node entity) {
+        return writeRow(update, entity).replace("%", "%%");
     }
 
     private static Node entity(String label, String idProperty) {
