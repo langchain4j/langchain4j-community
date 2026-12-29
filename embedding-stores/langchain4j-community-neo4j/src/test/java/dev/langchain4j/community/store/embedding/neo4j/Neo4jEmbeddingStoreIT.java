@@ -55,8 +55,11 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
 
         DocumentParser parser = new TextDocumentParser();
         HtmlToTextDocumentTransformer extractor = new HtmlToTextDocumentTransformer();
-        BrowserWebDriverContainer<?> chromeContainer =
-                new BrowserWebDriverContainer<>().withCapabilities(new ChromeOptions());
+        // Testcontainers can't detect the version of recent Selenium clients, and falls back to an image which can't be
+        // pulled anymore: name it, with the same version as the client
+        BrowserWebDriverContainer<?> chromeContainer = new BrowserWebDriverContainer<>(
+                        "selenium/standalone-chrome:4.54.0")
+                .withCapabilities(new ChromeOptions());
         chromeContainer.start();
         RemoteWebDriver webDriver = new RemoteWebDriver(chromeContainer.getSeleniumAddress(), new ChromeOptions());
         SeleniumDocumentLoader loader = SeleniumDocumentLoader.builder()
@@ -94,8 +97,7 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
         String wikiContent = textDocument.text().split("Signature ")[1];
         wikiContent = wikiContent.substring(0, 5000);
 
-        final String userMessage = String.format(
-                """
+        final String userMessage = String.format("""
                         Can you transform the following text into Cypher statements using both nodes and relationships?
                         Each node and relation should have a single property "id",\s
                         and each node has an additional label named Entity
@@ -105,8 +107,7 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                         ```
                         %s
                         ```
-                        """,
-                wikiContent);
+                        """, wikiContent);
 
         final OpenAiChatModel openAiChatModel = OpenAiChatModel.builder()
                 .baseUrl(System.getenv("OPENAI_BASE_URL"))
