@@ -109,10 +109,10 @@
                     would also fail this one -->
                     <execution>
                         <id>delete-old-summaries</id>
-                        <phase>pre-integration-test</phase>
                         <goals>
                             <goal>clean</goal>
                         </goals>
+                        <phase>pre-integration-test</phase>
                         <configuration>
                             <excludeDefaultDirectories>true</excludeDefaultDirectories>
                             <filesets>
