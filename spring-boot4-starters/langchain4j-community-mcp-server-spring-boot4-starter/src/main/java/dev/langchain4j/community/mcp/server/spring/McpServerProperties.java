@@ -72,7 +72,8 @@ public class McpServerProperties {
 
         /**
          * The token clients must send as "Authorization: Bearer <token>"; requests without it are rejected with 401.
-         * Set it from an environment variable or a secret store, never in a committed file.
+         * Set it from an environment variable or a secret store, never in a committed file. A blank value or an
+         * unresolved placeholder fails startup.
          */
         private String bearerToken;
 

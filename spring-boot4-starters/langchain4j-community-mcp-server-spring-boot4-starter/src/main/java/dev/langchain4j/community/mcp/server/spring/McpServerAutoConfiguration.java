@@ -101,12 +101,19 @@ public class McpServerAutoConfiguration {
     }
 
     private static McpHttpAuthenticator authenticator(McpServerProperties.Http http, McpHttpAuthenticator bean) {
-        if (!StringUtils.hasText(http.getBearerToken())) {
+        String token = http.getBearerToken();
+        if (token == null) {
             return bean;
         }
+        // An empty variable must not turn authentication off, and an unset one must not make the
+        // placeholder itself, which is public in every README, the token.
+        Assert.isTrue(
+                StringUtils.hasText(token) && !token.contains("${"),
+                CONFIG_PREFIX + ".http.bearer-token is blank or an unresolved placeholder: set the variable it"
+                        + " reads, or remove the property to serve without authentication");
         Assert.isNull(
                 bean,
                 "Configure either an McpHttpAuthenticator bean or " + CONFIG_PREFIX + ".http.bearer-token, not both");
-        return McpHttpAuthenticator.bearerToken(http.getBearerToken());
+        return McpHttpAuthenticator.bearerToken(token);
     }
 }

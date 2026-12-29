@@ -234,12 +234,22 @@ class McpServerAutoConfigurationTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "${MCP_TOKEN_NOT_SET_IN_TESTS}", "${MCP_TOKEN_NOT_SET_IN_TESTS:}"})
+    void httpTransportRejectsBlankOrUnresolvedBearerToken(String token) {
+        http("langchain4j.community.mcp.server.http.bearer-token=" + token)
+                .run(context ->
+                        assertThat(context.getStartupFailure()).rootCause().hasMessageContaining("http.bearer-token"));
+    }
+
     @Test
     void httpTransportUsesAuthenticatorBean() {
-        http().withBean(McpHttpAuthenticator.class, () -> headers -> "k".equals(headers.apply("X-API-Key")))
-                .run(context -> assertThat(listTools(context.getBean(JdkHttpMcpServerTransport.class), null)
-                                .statusCode())
-                        .isEqualTo(401));
+        http().withBean(McpHttpAuthenticator.class, () -> headers -> "Key k".equals(headers.apply("Authorization")))
+                .run(context -> {
+                    JdkHttpMcpServerTransport transport = context.getBean(JdkHttpMcpServerTransport.class);
+                    assertThat(listTools(transport, null).statusCode()).isEqualTo(401);
+                    assertThat(listTools(transport, "Key k").statusCode()).isEqualTo(200);
+                });
     }
 
     @Test

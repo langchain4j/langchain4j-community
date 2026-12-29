@@ -117,7 +117,7 @@ banner settings above are not required:
 langchain4j.community.mcp.server.enabled=true
 langchain4j.community.mcp.server.tool-bean-names=calculator
 langchain4j.community.mcp.server.transport=http
-langchain4j.community.mcp.server.http.port=8080
+langchain4j.community.mcp.server.http.port=8090
 langchain4j.community.mcp.server.http.bearer-token=${MCP_TOKEN}
 ```
 
@@ -134,13 +134,18 @@ langchain4j.community.mcp.server.http.bearer-token=${MCP_TOKEN}
 The server starts listening while the context starts and stops when it closes; its
 non-daemon dispatcher thread keeps a non-web process alive. Without `bearer-token`
 or an authenticator, every client that can reach the port can call the tools. Read
-the token from the environment or a secret store, never from a committed file. To
-check other credentials (e.g. verify a JWT), define an `McpHttpAuthenticator` bean
-instead of `bearer-token`; setting both fails startup. The transport provides no
-TLS: put it behind a reverse proxy that terminates TLS before exposing it to a
-network. A user-defined `JdkHttpMcpServerTransport` replaces the default one.
+the token from the environment or a secret store, never from a committed file. A
+`bearer-token` that is blank or an unresolved `${...}` placeholder, as when its
+variable is empty or not set, fails startup instead of serving without
+authentication. To check other credentials (e.g. verify a JWT), define an
+`McpHttpAuthenticator` bean instead of `bearer-token`; setting both fails startup.
+The transport provides no TLS: put it behind a reverse proxy that terminates TLS
+before exposing it to a network. A user-defined `JdkHttpMcpServerTransport` replaces
+the default one.
 
-In a web application, you can instead mount `McpHttpHandler` on the existing server
-(see the module documentation) and leave this starter disabled.
+The default port `8080` is also the default `server.port` of a Spring Boot web
+application: there, set `http.port` to a different port. Or mount `McpHttpHandler`
+on the existing server instead (see the module documentation) and leave this starter
+disabled.
 
 This starter does not add OAuth, model configuration, or agent orchestration.
