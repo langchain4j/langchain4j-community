@@ -38,8 +38,7 @@ public class Neo4jEmbeddingStoreIngestorIT extends Neo4jEmbeddingStoreIngestorBa
 
     @Test
     void testRetrieverWithCustomAnswerModelAndPrompt() {
-        String promptAnswer =
-                """
+        String promptAnswer = """
             You are an assistant that helps to form nice and human
             understandable answers based on the provided information from tools.
             Do not add any other information that wasn't present in the tools, and use
