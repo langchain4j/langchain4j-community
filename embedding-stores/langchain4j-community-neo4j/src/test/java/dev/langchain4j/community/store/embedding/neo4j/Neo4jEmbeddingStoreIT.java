@@ -6,6 +6,7 @@ import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtil
 import static dev.langchain4j.internal.RetryUtils.withRetry;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotEmpty;
+import static dev.langchain4j.internal.ValidationUtils.ensureTrue;
 import static dev.langchain4j.model.openai.OpenAiChatModelName.GPT_4_O_MINI;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
@@ -70,8 +71,16 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                 .timeout(Duration.ofSeconds(30))
                 .build();
         String url = "https://en.wikipedia.org/wiki/Elizabeth_I";
-        Document document = loader.load(url, parser);
-        Document textDocument = extractor.transform(document);
+        // the page sometimes comes without the article: load it again, and show what was received if it never comes
+        Document textDocument = withRetry(
+                () -> {
+                    Document page = extractor.transform(loader.load(url, parser));
+                    ensureTrue(
+                            page.text().contains("Signature "),
+                            String.format("no article found in %s: %.300s", url, page.text()));
+                    return page;
+                },
+                3);
 
         session.executeWrite(tx -> {
             final String query = String.format(
