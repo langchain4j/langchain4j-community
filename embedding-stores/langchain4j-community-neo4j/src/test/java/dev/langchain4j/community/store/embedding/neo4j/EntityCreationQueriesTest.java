@@ -30,14 +30,14 @@ class EntityCreationQueriesTest {
 
     @Test
     void should_create_entity_linked_to_its_parent() {
-        assertThat(createChildEntity("ParentChunk", "HAS_CHILD", "Child", "id"))
-                .isEqualTo("UNWIND $rows AS row MATCH (p:`ParentChunk` {parentId: $parentId})"
+        assertThat(createChildEntity("ParentChunk", "HAS_CHILD", "Child", "id", "myParentId"))
+                .isEqualTo("UNWIND $rows AS row MATCH (p:`ParentChunk` {myParentId: $myParentId})"
                         + " CREATE (p)-[:`HAS_CHILD`]->(u:`Child` {id: row.id})" + WRITE_ROW);
     }
 
     @Test
     void should_create_child_entity_as_a_template_which_formats_to_the_same_names() {
-        Neo4jEmbeddingStore store = store("100%s", createChildEntity("50%d", "HAS_CHILD", "100%s", "id"));
+        Neo4jEmbeddingStore store = store("100%s", createChildEntity("50%d", "HAS_CHILD", "100%s", "id", "parentId"));
 
         assertThat(store.entityCreationStatement())
                 .startsWith("UNWIND $rows AS row MATCH (p:`50%d` {parentId: $parentId})"

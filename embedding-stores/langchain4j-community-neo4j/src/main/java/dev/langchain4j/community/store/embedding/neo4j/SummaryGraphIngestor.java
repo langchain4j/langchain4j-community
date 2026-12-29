@@ -49,15 +49,18 @@ public class SummaryGraphIngestor extends Neo4jEmbeddingStoreIngestor {
                         """;
 
         private static final String DEFAULT_LABEL = "Summary";
-        private static final String DEFAULT_PARENT_QUERY =
-                createChildEntity("SummaryChunk", "HAS_SUMMARY", DEFAULT_LABEL, DEFAULT_ID_PROP);
         private static final String DEFAULT_CHUNK_CREATION_QUERY = "CREATE (:SummaryChunk $metadata)";
 
         private Neo4jEmbeddingStore defaultEmbeddingStore() {
             return Neo4jEmbeddingStore.builder()
                     .driver(driver)
                     .retrievalQuery(DEFAULT_RETRIEVAL)
-                    .entityCreationQuery(DEFAULT_PARENT_QUERY)
+                    .entityCreationQuery(createChildEntity(
+                            "SummaryChunk",
+                            "HAS_SUMMARY",
+                            DEFAULT_LABEL,
+                            DEFAULT_ID_PROP,
+                            getOrDefault(parentIdKey, DEFAULT_PARENT_ID_KEY)))
                     .label(DEFAULT_LABEL)
                     .indexName("summary_embedding_index")
                     .dimension(384)

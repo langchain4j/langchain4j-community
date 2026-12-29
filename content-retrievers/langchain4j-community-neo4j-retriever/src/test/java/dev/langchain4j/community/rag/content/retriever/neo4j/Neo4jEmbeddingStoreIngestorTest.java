@@ -330,6 +330,27 @@ public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestor
     }
 
     @Test
+    void shouldLinkChildrenWithCustomParentIdKey() {
+        ingestWithCustomParentIdKey(ParentChildGraphIngestor.builder());
+        assertEachChildIsLinkedToItsOwnParent("ParentChunk", "HAS_CHILD");
+
+        ingestWithCustomParentIdKey(SummaryGraphIngestor.builder());
+        assertEachChildIsLinkedToItsOwnParent("SummaryChunk", "HAS_SUMMARY");
+
+        ingestWithCustomParentIdKey(HypotheticalQuestionGraphIngestor.builder());
+        assertEachChildIsLinkedToItsOwnParent("QuestionChunk", "HAS_QUESTION");
+    }
+
+    private static void ingestWithCustomParentIdKey(Neo4jEmbeddingStoreIngestor.Builder builder) {
+        builder.embeddingModel(embeddingModel)
+                .driver(driver)
+                .documentSplitter(new DocumentByRegexSplitter("\\n\\n", "\n\n", 100, 0))
+                .parentIdKey("customParentId")
+                .build()
+                .ingest(getDocumentMiscTopics());
+    }
+
+    @Test
     public void testParentChildRetriever() {
         EmbeddingModel embeddingModel = new AllMiniLmL6V2QuantizedEmbeddingModel();
 

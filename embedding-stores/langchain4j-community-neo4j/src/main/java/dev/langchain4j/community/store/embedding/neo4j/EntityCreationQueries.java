@@ -1,6 +1,5 @@
 package dev.langchain4j.community.store.embedding.neo4j;
 
-import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingStoreIngestor.DEFAULT_PARENT_ID_KEY;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.EMBEDDINGS_ROW_KEY;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.PROPS;
 import static org.neo4j.cypherdsl.core.Cypher.asterisk;
@@ -42,14 +41,15 @@ class EntityCreationQueries {
     }
 
     /**
-     * Creates the entity and links it to the existing parent whose {@code parentId} is {@code $parentId}.
+     * Creates the entity and links it to the existing parent, found by {@code parentIdKey}: the name of both
+     * the property of the parent and the query parameter with its value.
      * <p>
      * The result is meant for {@link Neo4jEmbeddingStore.Builder#entityCreationQuery(String)}, which expects a
      * {@link String#format} template: any {@code %} is escaped.
      */
-    static String createChildEntity(String parentLabel, String relationshipType, String label, String idProperty) {
-        Node parent =
-                node(parentLabel).named("p").withProperties(DEFAULT_PARENT_ID_KEY, parameter(DEFAULT_PARENT_ID_KEY));
+    static String createChildEntity(
+            String parentLabel, String relationshipType, String label, String idProperty, String parentIdKey) {
+        Node parent = node(parentLabel).named("p").withProperties(parentIdKey, parameter(parentIdKey));
         Node entity = entity(label, idProperty);
         return writeRow(
                         unwind(parameter("rows"))

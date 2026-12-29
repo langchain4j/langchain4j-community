@@ -43,15 +43,18 @@ public class ParentChildGraphIngestor extends Neo4jEmbeddingStoreIngestor {
                         LIMIT $maxResults""";
 
         private static final String DEFAULT_LABEL = "Child";
-        private static final String DEFAULT_PARENT_QUERY =
-                createChildEntity("ParentChunk", "HAS_CHILD", DEFAULT_LABEL, DEFAULT_ID_PROP);
         private static final String DEFAULT_CHUNK_CREATION_QUERY = "CREATE (:ParentChunk $metadata)";
 
         private EmbeddingStore<TextSegment> defaultEmbeddingStore() {
             return Neo4jEmbeddingStore.builder()
                     .driver(driver)
                     .retrievalQuery(DEFAULT_RETRIEVAL)
-                    .entityCreationQuery(DEFAULT_PARENT_QUERY)
+                    .entityCreationQuery(createChildEntity(
+                            "ParentChunk",
+                            "HAS_CHILD",
+                            DEFAULT_LABEL,
+                            DEFAULT_ID_PROP,
+                            getOrDefault(parentIdKey, DEFAULT_PARENT_ID_KEY)))
                     .label(DEFAULT_LABEL)
                     .indexName("child_embedding_index")
                     .dimension(384)

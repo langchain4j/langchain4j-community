@@ -39,8 +39,6 @@ public class HypotheticalQuestionGraphIngestor extends Neo4jEmbeddingStoreIngest
                         LIMIT $maxResults""";
 
         private static final String DEFAULT_LABEL = "Child";
-        private static final String DEFAULT_PARENT_QUERY =
-                createChildEntity("QuestionChunk", "HAS_QUESTION", DEFAULT_LABEL, DEFAULT_ID_PROP);
 
         private static final String DEFAULT_SYSTEM_PROMPT = """
                         You are generating hypothetical questions based on the information found in the text.
@@ -59,7 +57,12 @@ public class HypotheticalQuestionGraphIngestor extends Neo4jEmbeddingStoreIngest
             return Neo4jEmbeddingStore.builder()
                     .driver(driver)
                     .retrievalQuery(DEFAULT_RETRIEVAL_QUERY)
-                    .entityCreationQuery(DEFAULT_PARENT_QUERY)
+                    .entityCreationQuery(createChildEntity(
+                            "QuestionChunk",
+                            "HAS_QUESTION",
+                            DEFAULT_LABEL,
+                            DEFAULT_ID_PROP,
+                            getOrDefault(parentIdKey, DEFAULT_PARENT_ID_KEY)))
                     .label(DEFAULT_LABEL)
                     .indexName("child_embedding_index")
                     .dimension(384)
