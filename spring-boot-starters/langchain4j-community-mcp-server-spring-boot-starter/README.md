@@ -1,7 +1,8 @@
-# Spring Boot 3 STDIO MCP server
+# Spring Boot 3 MCP server
 
 This opt-in starter exposes explicitly selected Spring beans using the existing
-`langchain4j-community-mcp-server` and `StdioMcpServerTransport`. It requires Java 17
+`langchain4j-community-mcp-server`, over STDIO (`StdioMcpServerTransport`, the default)
+or stateless Streamable HTTP (`JdkHttpMcpServerTransport`). It requires Java 17
 or later and Spring Boot 3. There are no Spring AI dependencies.
 
 Add `dev.langchain4j:langchain4j-community-mcp-server-spring-boot-starter`, with its
@@ -105,4 +106,41 @@ management entirely. Custom transports must implement `awaitClose()` and
 `close()` consistently. Keep auto-configuration disabled if managing the whole
 server yourself.
 
-This starter does not add HTTP, OAuth, model configuration, or agent orchestration.
+## HTTP transport
+
+Set `transport=http` to serve the same tools over stateless Streamable HTTP, on a
+port of its own, using the HTTP server built into the JDK. The application does not
+need to be a web application, and stdout is not reserved, so the STDIO logging and
+banner settings above are not required:
+
+```properties
+langchain4j.community.mcp.server.enabled=true
+langchain4j.community.mcp.server.tool-bean-names=calculator
+langchain4j.community.mcp.server.transport=http
+langchain4j.community.mcp.server.http.port=8080
+langchain4j.community.mcp.server.http.bearer-token=${MCP_TOKEN}
+```
+
+| Property (`langchain4j.community.mcp.server.http.`) | Default     | Description                                                        |
+|-----------------------------------------------------|-------------|--------------------------------------------------------------------|
+| `host`                                              | `127.0.0.1` | The address to bind to; use `0.0.0.0` to accept remote connections |
+| `port`                                              | `8080`      | The port to listen on; `0` picks a free port                       |
+| `path`                                              | `/mcp`      | The path of the MCP endpoint                                       |
+| `allowed-origins`                                   | none        | Origins whose browser requests are accepted; others get `403`      |
+| `bearer-token`                                      | none        | Requests without `Authorization: Bearer <token>` get `401`         |
+| `max-threads`                                       | `64`        | The maximum number of requests handled concurrently                |
+| `virtual-threads`                                   | `false`     | Handle each request on a virtual thread (Java 21 or later)         |
+
+The server starts listening while the context starts and stops when it closes; its
+non-daemon dispatcher thread keeps a non-web process alive. Without `bearer-token`
+or an authenticator, every client that can reach the port can call the tools. Read
+the token from the environment or a secret store, never from a committed file. To
+check other credentials (e.g. verify a JWT), define an `McpHttpAuthenticator` bean
+instead of `bearer-token`; setting both fails startup. The transport provides no
+TLS: put it behind a reverse proxy that terminates TLS before exposing it to a
+network. A user-defined `JdkHttpMcpServerTransport` replaces the default one.
+
+In a web application, you can instead mount `McpHttpHandler` on the existing server
+(see the module documentation) and leave this starter disabled.
+
+This starter does not add OAuth, model configuration, or agent orchestration.

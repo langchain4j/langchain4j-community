@@ -1,14 +1,23 @@
 package dev.langchain4j.community.mcp.server.spring;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.Tool;
 import dev.langchain4j.community.mcp.server.McpServer;
+import dev.langchain4j.community.mcp.server.transport.JdkHttpMcpServerTransport;
+import dev.langchain4j.community.mcp.server.transport.McpHttpAuthenticator;
 import dev.langchain4j.community.mcp.server.transport.StdioMcpServerTransport;
+import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Properties;
 import org.aopalliance.intercept.MethodInterceptor;
@@ -16,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -77,13 +87,34 @@ class McpServerAutoConfigurationTest {
     @Test
     void generatesTypedConfigurationMetadata() throws Exception {
         try (var metadata = Files.newInputStream(generatedMetadata("spring-configuration-metadata.json"))) {
-            var properties = new ObjectMapper().readTree(metadata).path("properties");
-            assertThat(properties).hasSize(2);
-            assertThat(properties.get(0).path("name").asText()).isEqualTo("langchain4j.community.mcp.server.enabled");
-            assertThat(properties.get(0).path("defaultValue").asBoolean()).isFalse();
-            assertThat(properties.get(1).path("name").asText())
-                    .isEqualTo("langchain4j.community.mcp.server.tool-bean-names");
-            assertThat(properties.get(1).path("type").asText()).isEqualTo("java.util.List<java.lang.String>");
+            var properties = new HashMap<String, JsonNode>();
+            new ObjectMapper()
+                    .readTree(metadata)
+                    .path("properties")
+                    .forEach(p -> properties.put(
+                            p.path("name").asText().substring("langchain4j.community.mcp.server.".length()), p));
+            assertThat(properties)
+                    .containsOnlyKeys(
+                            "enabled",
+                            "tool-bean-names",
+                            "transport",
+                            "http.host",
+                            "http.port",
+                            "http.path",
+                            "http.allowed-origins",
+                            "http.bearer-token",
+                            "http.max-threads",
+                            "http.virtual-threads");
+            assertThat(properties.get("enabled").path("defaultValue").asBoolean())
+                    .isFalse();
+            assertThat(properties.get("tool-bean-names").path("type").asText())
+                    .isEqualTo("java.util.List<java.lang.String>");
+            assertThat(properties.get("transport").path("type").asText())
+                    .isEqualTo(McpServerProperties.Transport.class.getName());
+            assertThat(properties.get("transport").path("defaultValue").asText())
+                    .isEqualTo("stdio");
+            assertThat(properties.get("http.host").path("defaultValue").asText())
+                    .isEqualTo("127.0.0.1");
         }
     }
 
@@ -129,6 +160,114 @@ class McpServerAutoConfigurationTest {
                     assertThat(context).hasNotFailed().hasSingleBean(StdioMcpServerTransport.class);
                     assertThat(context.getBean(StdioMcpServerTransport.class)).isSameAs(transport);
                     assertThat(context).doesNotHaveBean("stdioMcpServerTransport");
+                });
+    }
+
+    private ApplicationContextRunner http(String... properties) {
+        return runner.withUserConfiguration(Tools.class)
+                .withPropertyValues(
+                        "langchain4j.community.mcp.server.enabled=true",
+                        "langchain4j.community.mcp.server.tool-bean-names=calculator",
+                        "langchain4j.community.mcp.server.transport=http",
+                        "langchain4j.community.mcp.server.http.port=0")
+                .withPropertyValues(properties);
+    }
+
+    private static HttpResponse<String> listTools(JdkHttpMcpServerTransport transport, String authorization)
+            throws Exception {
+        var request = HttpRequest.newBuilder(transport.endpoint())
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString("""
+                        {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+                        """));
+        if (authorization != null) {
+            request.header("Authorization", authorization);
+        }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void httpTransportServesToolsWithoutStdio() {
+        http("langchain4j.community.mcp.server.http.path=/tools").run(context -> {
+            assertThat(context)
+                    .hasNotFailed()
+                    .hasSingleBean(JdkHttpMcpServerTransport.class)
+                    .doesNotHaveBean(StdioMcpServerTransport.class)
+                    .doesNotHaveBean(McpServerLifecycle.class);
+            JdkHttpMcpServerTransport transport = context.getBean(JdkHttpMcpServerTransport.class);
+            assertThat(transport.endpoint().getPath()).isEqualTo("/tools");
+            HttpResponse<String> response = listTools(transport, null);
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(new ObjectMapper()
+                            .readTree(response.body())
+                            .at("/result/tools/0/name")
+                            .asText())
+                    .isEqualTo("add");
+        });
+    }
+
+    @Test
+    void httpTransportStartsWhenLazyInitializationIsEnabled() {
+        http().withInitializer(context ->
+                        context.addBeanFactoryPostProcessor(new LazyInitializationBeanFactoryPostProcessor()))
+                .run(context -> assertThat(context.getBeanFactory().containsSingleton("jdkHttpMcpServerTransport"))
+                        .isTrue());
+    }
+
+    @Test
+    void httpTransportClosesWithContext() {
+        var transport = new JdkHttpMcpServerTransport[1];
+        http().run(context -> transport[0] = context.getBean(JdkHttpMcpServerTransport.class));
+        assertThatThrownBy(() -> listTools(transport[0], null)).isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void httpTransportRequiresConfiguredBearerToken() {
+        http("langchain4j.community.mcp.server.http.bearer-token=s3cret").run(context -> {
+            JdkHttpMcpServerTransport transport = context.getBean(JdkHttpMcpServerTransport.class);
+            HttpResponse<String> rejected = listTools(transport, null);
+            assertThat(rejected.statusCode()).isEqualTo(401);
+            assertThat(rejected.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
+            assertThat(listTools(transport, "Bearer wrong").statusCode()).isEqualTo(401);
+            assertThat(listTools(transport, "Bearer s3cret").statusCode()).isEqualTo(200);
+        });
+    }
+
+    @Test
+    void httpTransportUsesAuthenticatorBean() {
+        http().withBean(McpHttpAuthenticator.class, () -> headers -> "k".equals(headers.apply("X-API-Key")))
+                .run(context -> assertThat(listTools(context.getBean(JdkHttpMcpServerTransport.class), null)
+                                .statusCode())
+                        .isEqualTo(401));
+    }
+
+    @Test
+    void httpTransportRejectsAuthenticatorBeanAndBearerToken() {
+        http("langchain4j.community.mcp.server.http.bearer-token=s3cret")
+                .withBean(McpHttpAuthenticator.class, () -> headers -> true)
+                .run(context ->
+                        assertThat(context.getStartupFailure()).rootCause().hasMessageContaining("not both"));
+    }
+
+    @Test
+    void httpTransportRejectsUnlistedBrowserOrigins() {
+        http("langchain4j.community.mcp.server.http.allowed-origins=https://ok.example")
+                .run(context -> {
+                    JdkHttpMcpServerTransport transport = context.getBean(JdkHttpMcpServerTransport.class);
+                    var client = HttpClient.newHttpClient();
+                    for (var origin : List.of("https://ok.example", "https://evil.example")) {
+                        var response = client.send(
+                                HttpRequest.newBuilder(transport.endpoint())
+                                        .header("Content-Type", "application/json")
+                                        .header("Accept", "application/json, text/event-stream")
+                                        .header("Origin", origin)
+                                        .POST(HttpRequest.BodyPublishers.ofString(
+                                                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"))
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        assertThat(response.statusCode()).isEqualTo(origin.contains("ok") ? 200 : 403);
+                    }
                 });
     }
 
