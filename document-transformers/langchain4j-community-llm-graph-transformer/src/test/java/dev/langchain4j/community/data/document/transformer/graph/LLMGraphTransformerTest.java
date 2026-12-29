@@ -140,6 +140,30 @@ class LLMGraphTransformerTest {
     }
 
     @Test
+    void should_drop_relations_which_are_not_allowed() {
+        // the case is ignored, and the type is kept as returned by the model
+        for (String allowed : List.of("Acted_in", "ACTED_IN")) {
+            GraphDocument graph = transformer(new FixedChatModel(ANSWER))
+                    .allowedRelationships(List.of(allowed))
+                    .build()
+                    .transform(DOCUMENT);
+
+            assertThat(graph)
+                    .as(allowed)
+                    .isEqualTo(GraphDocument.from(Set.of(LEVI, ATTACK_ON_TITAN), Set.of(ACTED_IN), DOCUMENT));
+        }
+    }
+
+    @Test
+    void should_leave_out_documents_without_allowed_relations() {
+        LLMGraphTransformer transformer = transformer(new FixedChatModel(ANSWER))
+                .allowedRelationships(List.of("Works_for"))
+                .build();
+
+        assertThat(transformer.transformAll(List.of(DOCUMENT))).isEmpty();
+    }
+
+    @Test
     void should_not_mention_types_when_all_are_allowed() {
         FixedChatModel model = new FixedChatModel(ANSWER);
 
