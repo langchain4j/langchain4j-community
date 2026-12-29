@@ -26,8 +26,7 @@ class Neo4jEmbeddingStoreSchemaCreationIT extends Neo4jEmbeddingStoreBaseTest {
 
     @Test
     void should_not_fail_if_vector_index_exist() {
-        var createVectorIndexQuery =
-                """
+        var createVectorIndexQuery = """
                     CREATE VECTOR INDEX vector1
                     FOR (n:Document1) ON n.embedding
                     OPTIONS {
@@ -72,8 +71,7 @@ class Neo4jEmbeddingStoreSchemaCreationIT extends Neo4jEmbeddingStoreBaseTest {
 
     @Test
     void should_not_create_unique_index_if_already_existing() {
-        var createUniqueConstraintQuery =
-                """
+        var createUniqueConstraintQuery = """
                 CREATE CONSTRAINT uidx3
                 FOR (n:Document3)
                 REQUIRE n.id IS UNIQUE;
@@ -97,8 +95,7 @@ class Neo4jEmbeddingStoreSchemaCreationIT extends Neo4jEmbeddingStoreBaseTest {
 
     @Test
     void should_not_fail_if_node_key_constraint_exist() {
-        var createNodeKeyConstraintQuery =
-                """
+        var createNodeKeyConstraintQuery = """
                 CREATE CONSTRAINT nk4
                 FOR (n:Document4)
                 REQUIRE n.id IS NODE KEY;
@@ -140,8 +137,7 @@ class Neo4jEmbeddingStoreSchemaCreationIT extends Neo4jEmbeddingStoreBaseTest {
 
     @Test
     void should_detect_existing_constraint_if_created_backticked() {
-        var createNodeKeyConstraintQuery =
-                """
+        var createNodeKeyConstraintQuery = """
                 CREATE CONSTRAINT nk6
                 FOR (n:Document6)
                 REQUIRE n.`id property` IS NODE KEY;
@@ -166,8 +162,7 @@ class Neo4jEmbeddingStoreSchemaCreationIT extends Neo4jEmbeddingStoreBaseTest {
 
     @Test
     void should_detect_existing_vector_index_if_created_backticked() {
-        var createVectorIndexQuery =
-                """
+        var createVectorIndexQuery = """
                     CREATE VECTOR INDEX vector7
                     FOR (n:`Document Seven`) ON n.embedding
                     OPTIONS {

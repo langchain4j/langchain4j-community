@@ -83,8 +83,7 @@ public class Neo4jEmbeddingStoreIngestorQAChainIT extends Neo4jEmbeddingStoreIng
         final String resultText = results.get(0).textSegment().text();
         assertThat(resultText).doesNotContain(chatResponse);
 
-        PromptTemplate promptTemplate = PromptTemplate.from(
-                """
+        PromptTemplate promptTemplate = PromptTemplate.from("""
                     Answer the question based only on the context provided.
 
                     Context:

@@ -353,10 +353,7 @@ class Neo4jText2CypherRetrieverIT extends Neo4jText2CypherRetrieverBaseTest {
         // Given
         Query query = new Query("Who is the author of the book 'Dune'?");
         final String llmResponse = "The author of the book Dune is: Frank Herbert";
-        when(chatModel.chat(anyList()))
-                .thenReturn(
-                        getChatResponse(
-                                """
+        when(chatModel.chat(anyList())).thenReturn(getChatResponse("""
                                 Mock response:
                                 ```
                                 cypher

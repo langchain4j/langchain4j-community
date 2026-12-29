@@ -37,8 +37,7 @@ import org.testcontainers.utility.DockerImageName;
 @Tag("requires-apoc")
 abstract class Neo4jKnowledgeGraphWriterBaseTest {
 
-    private static final String EXAMPLES_PROMPT =
-            """
+    private static final String EXAMPLES_PROMPT = """
                     [
                        {
                           "tail":"Microsoft",
