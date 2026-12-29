@@ -156,6 +156,9 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
+                <!-- the root pom appends its settings: without this, the variables of each execution would replace the log level
+                which is set there -->
+                <configuration combine.children="merge"/>
                 <executions>
                     <!-- replaced by one execution for each database -->
                     <execution>
