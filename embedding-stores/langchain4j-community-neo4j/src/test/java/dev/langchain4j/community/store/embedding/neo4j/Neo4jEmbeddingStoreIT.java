@@ -291,25 +291,25 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
     }
 
     @Test
-    void row_batches_10000_elements() {
-        List<List<Map<String, Object>>> rowsBatched = getListRowsBatched(10000);
+    void row_batches_4000_elements() {
+        List<List<Map<String, Object>>> rowsBatched = getListRowsBatched(4000);
         assertThat(rowsBatched).hasSize(1);
-        assertThat(rowsBatched.get(0)).hasSize(10000);
+        assertThat(rowsBatched.get(0)).hasSize(4000);
     }
 
     @Test
-    void row_batches_20000_elements() {
-        List<List<Map<String, Object>>> rowsBatched = getListRowsBatched(20000);
+    void row_batches_8000_elements() {
+        List<List<Map<String, Object>>> rowsBatched = getListRowsBatched(8000);
         assertThat(rowsBatched).hasSize(2);
-        assertThat(rowsBatched.get(0)).hasSize(10000);
-        assertThat(rowsBatched.get(1)).hasSize(10000);
+        assertThat(rowsBatched.get(0)).hasSize(4000);
+        assertThat(rowsBatched.get(1)).hasSize(4000);
     }
 
     @Test
-    void row_batches_11001_elements() {
-        List<List<Map<String, Object>>> rowsBatched = getListRowsBatched(11001);
+    void row_batches_5001_elements() {
+        List<List<Map<String, Object>>> rowsBatched = getListRowsBatched(5001);
         assertThat(rowsBatched).hasSize(2);
-        assertThat(rowsBatched.get(0)).hasSize(10000);
+        assertThat(rowsBatched.get(0)).hasSize(4000);
         assertThat(rowsBatched.get(1)).hasSize(1001);
     }
 
@@ -342,7 +342,7 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
     }
 
     @Test
-    void row_batches_20000_elements_and_full_text() {
+    void row_batches_8000_elements_and_full_text() {
         embeddingStore = Neo4jEmbeddingStore.builder()
                 .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
                 .dimension(384)
@@ -351,10 +351,10 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                 .fullTextIndexName("fullTextIndexNameBatch")
                 .fullTextQuery("fullTextSearchBatch")
                 .build();
-        List<List<Map<String, Object>>> rowsBatched = getListRowsBatched(20000, embeddingStore);
+        List<List<Map<String, Object>>> rowsBatched = getListRowsBatched(8000, embeddingStore);
         assertThat(rowsBatched).hasSize(2);
-        assertThat(rowsBatched.get(0)).hasSize(10000);
-        assertThat(rowsBatched.get(1)).hasSize(10000);
+        assertThat(rowsBatched.get(0)).hasSize(4000);
+        assertThat(rowsBatched.get(1)).hasSize(4000);
     }
 
     @Test
