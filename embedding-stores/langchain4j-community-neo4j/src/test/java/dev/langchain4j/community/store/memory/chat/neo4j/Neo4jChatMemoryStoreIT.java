@@ -125,9 +125,6 @@ class Neo4jChatMemoryStoreIT {
 
         // then
         assertThat(chatMemory.messages()).isEqualTo(chatMessages);
-
-        // deleteMessages doesn't delete the copies which the earlier updates stored
-        driver.executableQuery("MATCH (n:Message) DETACH DELETE n").execute();
     }
 
     @Test
@@ -170,6 +167,23 @@ class Neo4jChatMemoryStoreIT {
         // then
         messages = memoryStore.getMessages(messageId);
         assertThat(messages).isEmpty();
+    }
+
+    @Test
+    void should_delete_the_copies_which_earlier_updates_stored() {
+        // given: the graph of a ChatMemory with three messages, when each update still stored all of them again
+        driver.executableQuery("""
+                        CREATE (:Memory {id: $id})-[:LAST_MESSAGE]->(third:Message),
+                            (:Message)-[:NEXT]->(second:Message)-[:NEXT]->(third),
+                            (:Message)-[:NEXT]->(second),
+                            (:Message)-[:NEXT]->(:Message)-[:NEXT]->(third)
+                        """).withParameters(Map.of("id", messageId)).execute();
+
+        // when
+        memoryStore.deleteMessages(messageId);
+
+        // then
+        assertThat(driver.session().run("MATCH (n) RETURN n").list()).isEmpty();
     }
 
     @Test

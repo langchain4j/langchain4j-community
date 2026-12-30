@@ -252,35 +252,22 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
         try (var session = session()) {
             /*
             build a:
-            MATCH (s:%1$s)
-            WHERE s.%4$s = $memoryId
-            OPTIONAL MATCH p=(s)-[lastRel:%2$s]->(lastNode)<-[:%3$s*0..]-()
-            WITH s, p, length(p) AS length ORDER BY length DESC LIMIT 1
-            DETACH DELETE s, p
+            MATCH (s:<memoryLabel>) WHERE s.<idProperty> = $memoryId
+            OPTIONAL MATCH (s)-[:<lastMessageRelType>]->()<-[:<nextMessageRelType>*0..]-(message)
+            DETACH DELETE s, message
              */
-            Node firstNode = Cypher.node(memoryLabel).named("s");
-            Node lastNode = Cypher.anyNode().named("lastNode");
-            RelationshipChain rel = firstNode
-                    .relationshipTo(lastNode, lastMessageRelType)
-                    .named("lastRel")
-                    .relationshipFrom(anyNode(), nextMessageRelType)
+            Node s = node(memoryLabel).named("s");
+            Node message = anyNode().named("message");
+            RelationshipChain messages = s.relationshipTo(anyNode(), lastMessageRelType)
+                    .relationshipFrom(message, nextMessageRelType)
                     .min(0);
-            NamedPath p = Cypher.path("p").definedBy(rel);
-            String query = match(firstNode)
-                    .where(firstNode.property(idProperty).isEqualTo(parameter("memoryId")))
-                    .optionalMatch(p)
-                    .with(firstNode, p, raw("length(p)").as("length"))
-                    .orderBy(raw("length"))
-                    .descending()
-                    .limit(1)
-                    .detachDelete(firstNode, p)
+            String query = match(s).where(s.property(idProperty).isEqualTo(parameter("memoryId")))
+                    .optionalMatch(messages)
+                    .detachDelete(s, message)
                     .build()
                     .getCypher();
 
-            Map<String, Object> params =
-                    Map.of("memoryId", memoryId, "relType", lastMessageRelType, "label", memoryLabel);
-
-            session.run(query, params);
+            session.run(query, Map.of("memoryId", memoryId));
 
         } catch (Neo4jException e) {
             throw new RuntimeException(e);
