@@ -114,7 +114,6 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
                     .getCypher();
             session.run(query, params);
         } catch (Neo4jException e) {
-            getDescriptiveProcedureNotFoundError(e);
             throw new RuntimeException(e);
         }
     }
@@ -136,7 +135,6 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
                     .map(ChatMessageDeserializer::messageFromJson)
                     .toList();
         } catch (Neo4jException e) {
-            getDescriptiveProcedureNotFoundError(e);
             throw new RuntimeException(e);
         }
     }
@@ -184,60 +182,65 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
         String memoryId = toMemoryIdString(memoryIdObj);
 
         ensureNotEmpty(messages, "messages");
-        List<Map<String, String>> messagesValues = messages.stream()
-                .map(ChatMessageSerializer::messageToJson)
-                .map(i -> Map.of(messageProperty, i))
-                .toList();
+        List<String> messagesValues =
+                messages.stream().map(ChatMessageSerializer::messageToJson).toList();
 
         createSessionNode(memoryId);
 
         try (var session = session()) {
             /*
             build a
-            MATCH (s:%<memoryLabel>) WHERE s.<idProperty> = $memoryId
+            MATCH (s:<memoryLabel>) WHERE s.<idProperty> = $memoryId
             OPTIONAL MATCH (s)-[lastRel:<lastMessageRelType>]->(lastNode)
-            CALL apoc.create.nodes([$label], $messages)
-            YIELD node
-            WITH collect(node) AS nodes, s, lastNode, lastRel
-            CALL apoc.nodes.link(nodes, $relType, {avoidDuplicates: true})
-            WITH nodes[-1] AS new, s, lastNode, lastRel
+            UNWIND range(0, size($messages) - 1) AS position
+            CREATE (node:<messageLabel> {<messageProperty>: $messages[position]})
+            WITH s, lastRel, lastNode, node ORDER BY position
+            WITH s, lastRel, lastNode, collect(node) AS nodes, last(collect(node)) AS new
             CREATE (s)-[:<lastMessageRelType>]->(new)
-            WITH new, lastRel, lastNode WHERE lastNode IS NOT NULL
-            CREATE (lastNode)-[:<nextMessageRelType>]->(new)
             DELETE lastRel
+            WITH lastNode, nodes, new
+            UNWIND [[lastNode, new]] + [i IN range(1, size(nodes) - 1) | [nodes[i - 1], nodes[i]]] AS link
+            WITH link[0] AS previous, link[1] AS next WHERE previous IS NOT NULL
+            CREATE (previous)-[:<nextMessageRelType>]->(next)
+
+            The earlier last message is linked to the last new one, not to the first: a ChatMemory passes all its messages
+            on each update, so the other ones are already stored before `lastNode`
              */
             Node s = node(memoryLabel).named("s");
-            Node lastNode = Cypher.anyNode().named("lastNode");
+            Node lastNode = anyNode().named("lastNode");
             Relationship lastRel =
                     s.relationshipTo(lastNode, lastMessageRelType).named("lastRel");
+            Node messageNode =
+                    node(messageLabel).named("node").withProperties(messageProperty, raw("$messages[position]"));
             Node newNode = anyNode().named("new");
+            Node previous = anyNode().named("previous");
+            Node next = anyNode().named("next");
             String query = match(s).where(s.property(idProperty).isEqualTo(parameter("memoryId")))
                     .optionalMatch(lastRel)
-                    .call("apoc.create.nodes")
-                    .withArgs(raw("[$label], $messages"))
-                    .yield("node")
-                    .with(raw("collect(node)").as("nodes"), s, lastNode, lastRel)
-                    .call("apoc.nodes.link")
-                    .withArgs(raw("nodes, $relType, {avoidDuplicates: true}"))
-                    .withoutResults()
-                    .with(raw("nodes[-1]").as("new"), s, lastNode, lastRel)
+                    .unwind(raw("range(0, size($messages) - 1)"))
+                    .as("position")
+                    .create(messageNode)
+                    .with(s, lastRel, lastNode, messageNode)
+                    .orderBy(name("position"))
+                    .ascending()
+                    .with(
+                            s,
+                            lastRel,
+                            lastNode,
+                            raw("collect(node)").as("nodes"),
+                            raw("last(collect(node))").as("new"))
                     .create(s.relationshipTo(newNode, lastMessageRelType))
-                    .with(newNode, lastRel, lastNode)
-                    .where(lastNode.isNotNull())
-                    .create(lastNode.relationshipTo(newNode, nextMessageRelType))
                     .delete(lastRel)
+                    .with(lastNode, name("nodes"), newNode)
+                    .unwind(raw("[[lastNode, new]] + [i IN range(1, size(nodes) - 1) | [nodes[i - 1], nodes[i]]]"))
+                    .as("link")
+                    .with(raw("link[0]").as("previous"), raw("link[1]").as("next"))
+                    .where(previous.isNotNull())
+                    .create(previous.relationshipTo(next, nextMessageRelType))
                     .build()
                     .getCypher();
 
-            Map<String, Object> params = Map.of(
-                    "memoryId",
-                    memoryId,
-                    "relType",
-                    nextMessageRelType,
-                    "label",
-                    messageLabel,
-                    "messages",
-                    messagesValues);
+            Map<String, Object> params = Map.of("memoryId", memoryId, "messages", messagesValues);
 
             session.run(query, params);
         }
@@ -280,14 +283,7 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
             session.run(query, params);
 
         } catch (Neo4jException e) {
-            getDescriptiveProcedureNotFoundError(e);
             throw new RuntimeException(e);
-        }
-    }
-
-    private static void getDescriptiveProcedureNotFoundError(Neo4jException e) {
-        if ("Neo.ClientError.Procedure.ProcedureNotFound".equals(e.code())) {
-            throw new Neo4jException("Please ensure the APOC plugin is installed in Neo4j", e);
         }
     }
 

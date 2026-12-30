@@ -16,6 +16,8 @@ import dev.langchain4j.data.message.Content;
 import dev.langchain4j.data.message.ImageContent;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.memory.ChatMemory;
+import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -24,7 +26,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
@@ -39,7 +40,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers
-@Tag("requires-apoc")
 class Neo4jChatMemoryStoreIT {
 
     protected static final String USERNAME = "neo4j";
@@ -59,7 +59,6 @@ class Neo4jChatMemoryStoreIT {
             // Neo4j ignores the variables of Relate, and Relate those of Neo4j
             .withEnv("RELATE_AUTH", USERNAME + ":" + ADMIN_PASSWORD)
             .withEnv("RELATE_IDENTITY", RELATE_IDENTITY)
-            .withPlugins("apoc")
             .withAdminPassword(ADMIN_PASSWORD);
 
     @BeforeAll
@@ -109,6 +108,26 @@ class Neo4jChatMemoryStoreIT {
         final ArrayList<ChatMessage> chatMessages1 = new ArrayList<>(chatMessages);
         chatMessages1.addAll(chatNewMessages);
         assertThat(messages).isEqualTo(chatMessages1);
+    }
+
+    @Test
+    void should_store_the_messages_of_a_chat_memory() {
+        // given
+        ChatMemory chatMemory = MessageWindowChatMemory.builder()
+                .id(messageId)
+                .maxMessages(10)
+                .chatMemoryStore(memoryStore)
+                .build();
+        List<ChatMessage> chatMessages = createChatMessages();
+
+        // when: each call passes all the messages to the store, not only the new one
+        chatMessages.forEach(chatMemory::add);
+
+        // then
+        assertThat(chatMemory.messages()).isEqualTo(chatMessages);
+
+        // deleteMessages doesn't delete the copies which the earlier updates stored
+        driver.executableQuery("MATCH (n:Message) DETACH DELETE n").execute();
     }
 
     @Test
@@ -186,7 +205,7 @@ class Neo4jChatMemoryStoreIT {
         final String memoryLabel = "Label ` to \\ sanitize";
         final String lastMessageRel = "Rel ` to \\ sanitize";
         final String messageLabel = "Second Label ` to  sanitize";
-        final String nextMessageRel = "Second Rel \\ to  sanitize";
+        final String nextMessageRel = "Second Rel ` to \\ sanitize";
         final String idPropCustom = "idPropCustom";
         final String msgPropCustom = "msgPropCustom";
         Neo4jChatMemoryStore memoryStore = Neo4jChatMemoryStore.builder()
