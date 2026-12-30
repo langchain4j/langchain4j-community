@@ -191,6 +191,8 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
             /*
             build a
             MATCH (s:<memoryLabel>) WHERE s.<idProperty> = $memoryId
+            SET s.<idProperty> = $memoryId
+            WITH s
             OPTIONAL MATCH (s)-[:<lastMessageRelType>]->()<-[:<nextMessageRelType>*0..]-(earlier)
             DETACH DELETE earlier
             WITH DISTINCT s
@@ -203,6 +205,9 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
             UNWIND range(1, size(nodes) - 1) AS position
             WITH nodes[position - 1] AS previous, nodes[position] AS next
             CREATE (previous)-[:<nextMessageRelType>]->(next)
+
+            The SET changes nothing, but it locks the memory: a parallel update waits, and then replaces these messages.
+            Without it, both would add their messages, and getMessages would only find those of one update
              */
             Node s = node(memoryLabel).named("s");
             Node earlier = anyNode().named("earlier");
@@ -212,6 +217,8 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
             Node previous = anyNode().named("previous");
             Node next = anyNode().named("next");
             String query = match(s).where(s.property(idProperty).isEqualTo(parameter("memoryId")))
+                    .set(s.property(idProperty).to(parameter("memoryId")))
+                    .with(s)
                     .optionalMatch(storedMessages(s, earlier))
                     .detachDelete(earlier)
                     .withDistinct(s)
@@ -249,12 +256,18 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
             /*
             build a:
             MATCH (s:<memoryLabel>) WHERE s.<idProperty> = $memoryId
+            SET s.<idProperty> = $memoryId
+            WITH s
             OPTIONAL MATCH (s)-[:<lastMessageRelType>]->()<-[:<nextMessageRelType>*0..]-(message)
             DETACH DELETE s, message
+
+            The SET locks the memory before its messages, like updateMessages does: otherwise the two could deadlock
              */
             Node s = node(memoryLabel).named("s");
             Node message = anyNode().named("message");
             String query = match(s).where(s.property(idProperty).isEqualTo(parameter("memoryId")))
+                    .set(s.property(idProperty).to(parameter("memoryId")))
+                    .with(s)
                     .optionalMatch(storedMessages(s, message))
                     .detachDelete(s, message)
                     .build()

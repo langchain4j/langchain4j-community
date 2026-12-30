@@ -22,6 +22,12 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -31,6 +37,7 @@ import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Record;
+import org.neo4j.driver.exceptions.TransientException;
 import org.neo4j.driver.types.Node;
 import org.neo4j.driver.types.Path;
 import org.neo4j.driver.types.Relationship;
@@ -120,6 +127,54 @@ class Neo4jChatMemoryStoreIT {
         // then
         assertThat(chatMemory.messages()).isEqualTo(chatMessages);
         assertThat(countMessageNodes()).isEqualTo(3);
+    }
+
+    @Test
+    void should_get_all_messages_of_the_last_update() {
+        // given
+        memoryStore.updateMessages(messageId, createChatMessages());
+
+        // when
+        List<ChatMessage> otherMessages =
+                List.of(new UserMessage("first"), new AiMessage("second"), new UserMessage("third"));
+        memoryStore.updateMessages(messageId, otherMessages);
+
+        // then
+        assertThat(memoryStore.getMessages(messageId)).isEqualTo(otherMessages);
+    }
+
+    @Test
+    void should_get_all_messages_of_one_update_after_parallel_updates() throws Exception {
+        // given
+        memoryStore.updateMessages(messageId, createChatMessages());
+        List<List<ChatMessage>> updates = IntStream.range(0, 6)
+                .mapToObj(i -> List.<ChatMessage>of(new UserMessage("question " + i), new AiMessage("answer " + i)))
+                .toList();
+
+        // when
+        ExecutorService executor = Executors.newFixedThreadPool(updates.size());
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> results = new ArrayList<>();
+        for (List<ChatMessage> update : updates) {
+            results.add(executor.submit(() -> {
+                start.await();
+                try {
+                    memoryStore.updateMessages(messageId, update);
+                } catch (TransientException e) {
+                    // Neo4j lets a parallel update wait, but Relate refuses it
+                }
+                return null;
+            }));
+        }
+        start.countDown();
+        for (Future<?> result : results) {
+            result.get(30, TimeUnit.SECONDS);
+        }
+        executor.shutdown();
+
+        // then
+        assertThat(memoryStore.getMessages(messageId)).isIn(updates);
+        assertThat(countMessageNodes()).isEqualTo(2);
     }
 
     @Test
