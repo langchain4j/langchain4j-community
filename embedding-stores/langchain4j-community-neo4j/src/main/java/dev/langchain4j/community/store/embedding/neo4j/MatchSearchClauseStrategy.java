@@ -61,12 +61,14 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
                    %s
                    LIMIT $maxResults
                 ) SCORE AS score
+                WITH node, score WHERE score >= $minScore
                 %s
                 """, store.getIndexName(), filterClause, retrievalQuery);
 
         Map<String, Object> params = new HashMap<>();
         params.put("embeddingValue", embeddingValue);
         params.put("maxResults", request.maxResults());
+        params.put("minScore", request.minScore());
 
         return store.getEmbeddingSearchResult(session, gqlQuery, params);
     }
