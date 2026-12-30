@@ -191,51 +191,47 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
             /*
             build a
             MATCH (s:<memoryLabel>) WHERE s.<idProperty> = $memoryId
-            OPTIONAL MATCH (s)-[lastRel:<lastMessageRelType>]->(lastNode)
+            OPTIONAL MATCH (s)-[:<lastMessageRelType>]->()<-[:<nextMessageRelType>*0..]-(earlier)
+            DETACH DELETE earlier
+            WITH DISTINCT s
             UNWIND range(0, size($messages) - 1) AS position
             CREATE (node:<messageLabel> {<messageProperty>: $messages[position]})
-            WITH s, lastRel, lastNode, node ORDER BY position
-            WITH s, lastRel, lastNode, collect(node) AS nodes, last(collect(node)) AS new
+            WITH s, node ORDER BY position
+            WITH s, collect(node) AS nodes, last(collect(node)) AS new
             CREATE (s)-[:<lastMessageRelType>]->(new)
-            DELETE lastRel
-            WITH lastNode, nodes, new
-            UNWIND [[lastNode, new]] + [i IN range(1, size(nodes) - 1) | [nodes[i - 1], nodes[i]]] AS link
-            WITH link[0] AS previous, link[1] AS next WHERE previous IS NOT NULL
+            WITH nodes
+            UNWIND range(1, size(nodes) - 1) AS position
+            WITH nodes[position - 1] AS previous, nodes[position] AS next
             CREATE (previous)-[:<nextMessageRelType>]->(next)
-
-            The earlier last message is linked to the last new one, not to the first: a ChatMemory passes all its messages
-            on each update, so the other ones are already stored before `lastNode`
              */
             Node s = node(memoryLabel).named("s");
-            Node lastNode = anyNode().named("lastNode");
-            Relationship lastRel =
-                    s.relationshipTo(lastNode, lastMessageRelType).named("lastRel");
+            Node earlier = anyNode().named("earlier");
             Node messageNode =
                     node(messageLabel).named("node").withProperties(messageProperty, raw("$messages[position]"));
             Node newNode = anyNode().named("new");
             Node previous = anyNode().named("previous");
             Node next = anyNode().named("next");
             String query = match(s).where(s.property(idProperty).isEqualTo(parameter("memoryId")))
-                    .optionalMatch(lastRel)
+                    .optionalMatch(storedMessages(s, earlier))
+                    .detachDelete(earlier)
+                    .withDistinct(s)
                     .unwind(raw("range(0, size($messages) - 1)"))
                     .as("position")
                     .create(messageNode)
-                    .with(s, lastRel, lastNode, messageNode)
+                    .with(s, messageNode)
                     .orderBy(name("position"))
                     .ascending()
                     .with(
                             s,
-                            lastRel,
-                            lastNode,
                             raw("collect(node)").as("nodes"),
                             raw("last(collect(node))").as("new"))
                     .create(s.relationshipTo(newNode, lastMessageRelType))
-                    .delete(lastRel)
-                    .with(lastNode, name("nodes"), newNode)
-                    .unwind(raw("[[lastNode, new]] + [i IN range(1, size(nodes) - 1) | [nodes[i - 1], nodes[i]]]"))
-                    .as("link")
-                    .with(raw("link[0]").as("previous"), raw("link[1]").as("next"))
-                    .where(previous.isNotNull())
+                    .with(name("nodes"))
+                    .unwind(raw("range(1, size(nodes) - 1)"))
+                    .as("position")
+                    .with(
+                            raw("nodes[position - 1]").as("previous"),
+                            raw("nodes[position]").as("next"))
                     .create(previous.relationshipTo(next, nextMessageRelType))
                     .build()
                     .getCypher();
@@ -258,11 +254,8 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
              */
             Node s = node(memoryLabel).named("s");
             Node message = anyNode().named("message");
-            RelationshipChain messages = s.relationshipTo(anyNode(), lastMessageRelType)
-                    .relationshipFrom(message, nextMessageRelType)
-                    .min(0);
             String query = match(s).where(s.property(idProperty).isEqualTo(parameter("memoryId")))
-                    .optionalMatch(messages)
+                    .optionalMatch(storedMessages(s, message))
                     .detachDelete(s, message)
                     .build()
                     .getCypher();
@@ -272,6 +265,16 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
         } catch (Neo4jException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    /**
+     * Matches each message of a memory: the last one, and all which lead to it. Earlier versions of this store added all
+     * the messages again on each update, so more than one path can lead to the last message.
+     */
+    private RelationshipChain storedMessages(Node memory, Node message) {
+        return memory.relationshipTo(anyNode(), lastMessageRelType)
+                .relationshipFrom(message, nextMessageRelType)
+                .min(0);
     }
 
     private static String toMemoryIdString(Object memoryId) {

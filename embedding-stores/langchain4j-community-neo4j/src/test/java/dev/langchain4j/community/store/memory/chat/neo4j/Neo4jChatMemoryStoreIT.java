@@ -97,27 +97,21 @@ class Neo4jChatMemoryStoreIT {
         messages = memoryStore.getMessages(messageId);
         assertThat(messages).hasSize(3).isEqualTo(chatMessages);
 
+        // when: an update passes the earlier messages too
         List<Content> userMsgContents = List.of(new ImageContent("someCatImageUrl"));
-        final List<ChatMessage> chatNewMessages =
-                List.of(new UserMessage("What do you see in this image?", userMsgContents));
+        final List<ChatMessage> chatNewMessages = new ArrayList<>(chatMessages);
+        chatNewMessages.add(new UserMessage("What do you see in this image?", userMsgContents));
         memoryStore.updateMessages(messageId, chatNewMessages);
 
         // then
         messages = memoryStore.getMessages(messageId);
-        assertThat(messages).hasSize(4);
-        final ArrayList<ChatMessage> chatMessages1 = new ArrayList<>(chatMessages);
-        chatMessages1.addAll(chatNewMessages);
-        assertThat(messages).isEqualTo(chatMessages1);
+        assertThat(messages).hasSize(4).isEqualTo(chatNewMessages);
     }
 
     @Test
     void should_store_the_messages_of_a_chat_memory() {
         // given
-        ChatMemory chatMemory = MessageWindowChatMemory.builder()
-                .id(messageId)
-                .maxMessages(10)
-                .chatMemoryStore(memoryStore)
-                .build();
+        ChatMemory chatMemory = createChatMemory();
         List<ChatMessage> chatMessages = createChatMessages();
 
         // when: each call passes all the messages to the store, not only the new one
@@ -125,6 +119,22 @@ class Neo4jChatMemoryStoreIT {
 
         // then
         assertThat(chatMemory.messages()).isEqualTo(chatMessages);
+        assertThat(countMessageNodes()).isEqualTo(3);
+    }
+
+    @Test
+    void should_replace_the_messages_when_a_chat_memory_is_set() {
+        // given
+        ChatMemory chatMemory = createChatMemory();
+        createChatMessages().forEach(chatMemory::add);
+
+        // when
+        List<ChatMessage> summary = List.of(new UserMessage("a summary of the earlier messages"));
+        chatMemory.set(summary);
+
+        // then
+        assertThat(chatMemory.messages()).isEqualTo(summary);
+        assertThat(countMessageNodes()).isEqualTo(1);
     }
 
     @Test
@@ -171,19 +181,28 @@ class Neo4jChatMemoryStoreIT {
 
     @Test
     void should_delete_the_copies_which_earlier_updates_stored() {
-        // given: the graph of a ChatMemory with three messages, when each update still stored all of them again
-        driver.executableQuery("""
-                        CREATE (:Memory {id: $id})-[:LAST_MESSAGE]->(third:Message),
-                            (:Message)-[:NEXT]->(second:Message)-[:NEXT]->(third),
-                            (:Message)-[:NEXT]->(second),
-                            (:Message)-[:NEXT]->(:Message)-[:NEXT]->(third)
-                        """).withParameters(Map.of("id", messageId)).execute();
+        // given
+        createGraphWithCopies();
 
         // when
         memoryStore.deleteMessages(messageId);
 
         // then
         assertThat(driver.session().run("MATCH (n) RETURN n").list()).isEmpty();
+    }
+
+    @Test
+    void should_replace_the_copies_which_earlier_updates_stored() {
+        // given
+        createGraphWithCopies();
+
+        // when
+        List<ChatMessage> chatMessages = createChatMessages();
+        memoryStore.updateMessages(messageId, chatMessages);
+
+        // then
+        assertThat(memoryStore.getMessages(messageId)).isEqualTo(chatMessages);
+        assertThat(countMessageNodes()).isEqualTo(3);
     }
 
     @Test
@@ -425,6 +444,34 @@ class Neo4jChatMemoryStoreIT {
         assertThatThrownBy(() -> Neo4jChatMemoryStore.builder().driver(null).build())
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("driver cannot be null");
+    }
+
+    /**
+     * The graph of a ChatMemory with three messages, from the versions in which each update stored all of them again
+     */
+    private void createGraphWithCopies() {
+        driver.executableQuery("""
+                        CREATE (:Memory {id: $id})-[:LAST_MESSAGE]->(third:Message),
+                            (:Message)-[:NEXT]->(second:Message)-[:NEXT]->(third),
+                            (:Message)-[:NEXT]->(second),
+                            (:Message)-[:NEXT]->(:Message)-[:NEXT]->(third)
+                        """).withParameters(Map.of("id", messageId)).execute();
+    }
+
+    private ChatMemory createChatMemory() {
+        return MessageWindowChatMemory.builder()
+                .id(messageId)
+                .maxMessages(10)
+                .chatMemoryStore(memoryStore)
+                .build();
+    }
+
+    private static int countMessageNodes() {
+        return driver.session()
+                .run("MATCH (n:Message) RETURN count(n) AS count")
+                .single()
+                .get("count")
+                .asInt();
     }
 
     private static List<ChatMessage> createChatMessages() {
