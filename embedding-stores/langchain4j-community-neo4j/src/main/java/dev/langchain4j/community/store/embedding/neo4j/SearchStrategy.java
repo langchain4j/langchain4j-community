@@ -16,7 +16,8 @@ public interface SearchStrategy {
 
     /**
      * Indicates if this strategy requires the CYPHER 25 prefix
-     * Used during index creation.
+     * Used during index creation, and to store the embeddings as native vectors instead of lists,
+     * unless there is a custom entity creation query.
      */
     default boolean usesCypher25() {
         return false;

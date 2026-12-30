@@ -2,6 +2,7 @@ package dev.langchain4j.community.store.embedding.neo4j;
 
 import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQueries.createChildEntity;
 import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQueries.mergeEntity;
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQueries.mergeEntityWithNativeVector;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.AfterAll;
@@ -26,6 +27,29 @@ class EntityCreationQueriesTest {
     void should_merge_entity_by_id() {
         assertThat(mergeEntity("Document", "id"))
                 .isEqualTo("UNWIND $rows AS row MERGE (u:`Document` {id: row.id})" + WRITE_ROW);
+    }
+
+    @Test
+    void should_store_the_embedding_as_a_native_vector() {
+        assertThat(mergeEntityWithNativeVector("Document", "id", "my embedding"))
+                .isEqualTo("CYPHER 25 UNWIND $rows AS row MERGE (u:`Document` {id: row.id}) SET u += row.props"
+                        + " SET u.`my embedding` = vector(row.embeddingRow, size(row.embeddingRow), FLOAT32)"
+                        + " RETURN count(*)");
+    }
+
+    @Test
+    void should_store_native_vectors_only_with_a_strategy_which_uses_cypher_25() {
+        Neo4jEmbeddingStore store = Neo4jEmbeddingStore.builder()
+                .driver(DRIVER)
+                .dimension(3)
+                .label("Document")
+                .initializeSchema(false)
+                .searchStrategy(new MatchSearchClauseStrategy())
+                .build();
+
+        assertThat(store.entityCreationStatement())
+                .isEqualTo(mergeEntityWithNativeVector("Document", "id", "embedding"));
+        assertThat(store("Document", null).entityCreationStatement()).isEqualTo(mergeEntity("Document", "id"));
     }
 
     @Test

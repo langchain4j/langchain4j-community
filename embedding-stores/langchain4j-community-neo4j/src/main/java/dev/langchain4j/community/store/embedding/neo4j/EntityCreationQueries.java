@@ -2,16 +2,22 @@ package dev.langchain4j.community.store.embedding.neo4j;
 
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.EMBEDDINGS_ROW_KEY;
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.PROPS;
+import static dev.langchain4j.community.store.embedding.neo4j.Neo4jUtils.functionDef;
 import static org.neo4j.cypherdsl.core.Cypher.asterisk;
 import static org.neo4j.cypherdsl.core.Cypher.count;
 import static org.neo4j.cypherdsl.core.Cypher.name;
 import static org.neo4j.cypherdsl.core.Cypher.node;
 import static org.neo4j.cypherdsl.core.Cypher.parameter;
 import static org.neo4j.cypherdsl.core.Cypher.property;
+import static org.neo4j.cypherdsl.core.Cypher.raw;
+import static org.neo4j.cypherdsl.core.Cypher.size;
 import static org.neo4j.cypherdsl.core.Cypher.unwind;
 
 import dev.langchain4j.Internal;
+import org.neo4j.cypherdsl.core.Expression;
+import org.neo4j.cypherdsl.core.FunctionInvocation;
 import org.neo4j.cypherdsl.core.Node;
+import org.neo4j.cypherdsl.core.Property;
 import org.neo4j.cypherdsl.core.StatementBuilder.OngoingUpdate;
 import org.neo4j.cypherdsl.core.SymbolicName;
 import org.neo4j.cypherdsl.core.renderer.Renderer;
@@ -40,6 +46,25 @@ public class EntityCreationQueries {
     static String mergeEntity(String label, String idProperty) {
         Node entity = entity(label, idProperty);
         return writeRow(unwind(parameter("rows")).as(ROW).merge(entity), entity);
+    }
+
+    /**
+     * Same as {@link #mergeEntity}, but stores the embedding as a native vector, which needs Cypher 25.
+     */
+    static String mergeEntityWithNativeVector(String label, String idProperty, String embeddingProperty) {
+        Node entity = entity(label, idProperty);
+        Property embedding = property(ROW, EMBEDDINGS_ROW_KEY);
+        Expression vector =
+                FunctionInvocation.create(functionDef("vector"), embedding, size(embedding), raw("FLOAT32"));
+        return "CYPHER 25 "
+                + Renderer.getDefaultRenderer()
+                        .render(unwind(parameter("rows"))
+                                .as(ROW)
+                                .merge(entity)
+                                .mutate(entity, property(ROW, PROPS))
+                                .set(entity.property(embeddingProperty).to(vector))
+                                .returning(count(asterisk()))
+                                .build());
     }
 
     /**

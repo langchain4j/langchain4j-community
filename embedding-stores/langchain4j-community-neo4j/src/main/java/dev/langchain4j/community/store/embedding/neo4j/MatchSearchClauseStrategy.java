@@ -14,6 +14,13 @@ import org.neo4j.cypherdsl.core.renderer.Renderer;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.Value;
 
+/**
+ * Searches with the {@code SEARCH} clause of Cypher 25.
+ * <p>
+ * With this strategy, the store writes the embeddings as native vectors instead of lists, and finds both. A custom
+ * retrieval query has to return the embedding as a list, for example
+ * {@code toFloatList(node.embedding) AS embedding}.
+ */
 public class MatchSearchClauseStrategy implements SearchStrategy {
 
     @Override

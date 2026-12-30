@@ -476,7 +476,10 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
 
     String entityCreationStatement() {
         if (this.entityCreationQuery == null) {
-            return EntityCreationQueries.mergeEntity(this.label, this.idProperty);
+            return this.searchStrategy.usesCypher25()
+                    ? EntityCreationQueries.mergeEntityWithNativeVector(
+                            this.label, this.idProperty, this.embeddingProperty)
+                    : EntityCreationQueries.mergeEntity(this.label, this.idProperty);
         }
         return String.format(
                 this.entityCreationQuery, this.sanitizedLabel, this.sanitizedIdProperty, PROPS, EMBEDDINGS_ROW_KEY);
