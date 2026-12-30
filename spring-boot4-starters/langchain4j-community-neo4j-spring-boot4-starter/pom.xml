@@ -30,9 +30,8 @@
         <neo4j.current.version>2026.11.0</neo4j.current.version>
         <neo4j.current.image>neo4j:${neo4j.current.version}-enterprise</neo4j.current.image>
         <!-- There is no published image of Relate, so its tests are skipped by default. To build the image, run
-        `make docker` in the tag v1.6.0 of https://github.com/relatedb/relate. Since 1.7.0, Relate returns the
-        embeddings as strings, which Neo4jEmbeddingStore can't read -->
-        <relate.image>relate-bolt:1.6.0</relate.image>
+        `make docker` in the tag v1.7.0 of https://github.com/relatedb/relate -->
+        <relate.image>relate-bolt:1.7.0</relate.image>
         <skipNeo4jLtsITs>${skipITs}</skipNeo4jLtsITs>
         <skipNeo4jCurrentITs>${skipITs}</skipNeo4jCurrentITs>
         <skipRelateITs>true</skipRelateITs>
