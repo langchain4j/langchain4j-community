@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,8 +26,39 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class SearXNGWebSearchEngineAsyncTest {
 
+    // CI builds with -T8C, so this module's tests can share a few CPUs with many other test JVMs.
+    // Waits are generous so a slow machine doesn't fail a test; a real hang still fails.
+    private static final long WAIT_SECONDS = 30;
+
+    /**
+     * The first HTTP round trip in a JVM loads the JDK HTTP client, Jackson and the server classes.
+     * On a busy CI runner that took over 10 seconds, so the first test timed out. Do it once here,
+     * outside the per-test timeouts.
+     */
+    @BeforeAll
+    static void warmUp() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] response = "{\"number_of_results\": 0, \"results\": []}".getBytes(UTF_8);
+        server.createContext("/search", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
+        server.start();
+        try {
+            var engine = SearXNGWebSearchEngine.builder()
+                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                    .build();
+            engine.searchAsync(WebSearchRequest.from("warm up")).get(2 * WAIT_SECONDS, SECONDS);
+            engine.search(WebSearchRequest.from("warm up"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
-    @Timeout(15)
+    @Timeout(60)
     void searchAsync_should_return_the_same_results_as_the_blocking_search() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var requestUri = new AtomicReference<String>();
@@ -58,7 +90,7 @@ class SearXNGWebSearchEngineAsyncTest {
                     .maxResults(1)
                     .build();
 
-            var async = engine.searchAsync(request).get(5, SECONDS);
+            var async = engine.searchAsync(request).get(WAIT_SECONDS, SECONDS);
             String asyncUri = requestUri.get();
             var sync = engine.search(request);
 
@@ -78,14 +110,14 @@ class SearXNGWebSearchEngineAsyncTest {
         var future = engine.searchAsync(null);
 
         assertThat(future)
-                .failsWithin(Duration.ofSeconds(5))
+                .failsWithin(Duration.ofSeconds(WAIT_SECONDS))
                 .withThrowableThat()
                 .havingCause()
                 .isInstanceOf(NullPointerException.class);
     }
 
     @Test
-    @Timeout(15)
+    @Timeout(60)
     void searchAsync_should_fail_the_future_for_an_http_error() throws IOException {
         assertThat(searchAsyncFailure(500, "server error"))
                 .isInstanceOfSatisfying(
@@ -94,7 +126,7 @@ class SearXNGWebSearchEngineAsyncTest {
     }
 
     @Test
-    @Timeout(15)
+    @Timeout(60)
     void searchAsync_should_fail_the_future_for_malformed_json() throws IOException {
         assertThat(searchAsyncFailure(200, "{"))
                 .isInstanceOf(RuntimeException.class)
@@ -117,7 +149,7 @@ class SearXNGWebSearchEngineAsyncTest {
                     .build();
             var future = engine.searchAsync(WebSearchRequest.from("agent workflow"));
 
-            return assertThrows(ExecutionException.class, () -> future.get(5, SECONDS))
+            return assertThrows(ExecutionException.class, () -> future.get(WAIT_SECONDS, SECONDS))
                     .getCause();
         } finally {
             server.stop(0);
@@ -126,7 +158,7 @@ class SearXNGWebSearchEngineAsyncTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    @Timeout(15)
+    @Timeout(60)
     void searchAsync_cancellation_aborts_the_in_flight_http_call(boolean loggingEnabled) throws Exception {
         try (var server = new ServerSocket()) {
             server.bind(new InetSocketAddress("127.0.0.1", 0));
@@ -166,10 +198,10 @@ class SearXNGWebSearchEngineAsyncTest {
                     .build();
             var result = engine.searchAsync(WebSearchRequest.from("agent workflow"));
 
-            requestReceived.get(5, SECONDS);
+            requestReceived.get(WAIT_SECONDS, SECONDS);
             assertThat(result).isNotDone();
             assertThat(result.cancel(true)).isTrue();
-            disconnected.get(5, SECONDS);
+            disconnected.get(WAIT_SECONDS, SECONDS);
         }
     }
 }
