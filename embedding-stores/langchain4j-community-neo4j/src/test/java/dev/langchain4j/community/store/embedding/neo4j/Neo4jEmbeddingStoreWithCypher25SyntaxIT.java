@@ -110,6 +110,37 @@ class Neo4jEmbeddingStoreWithCypher25SyntaxIT extends Neo4jEmbeddingStoreBaseTes
     }
 
     @Test
+    void should_read_embeddings_stored_as_native_vectors() {
+        EmbeddingStore<TextSegment> vectorStore = Neo4jEmbeddingStore.builder()
+                .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                .dimension(384)
+                .label("NativeVector")
+                .indexName("native_vector")
+                .searchStrategy(matchSearchClauseStrategy)
+                .entityCreationQuery("""
+                        CYPHER 25
+                        UNWIND $rows AS row
+                        MERGE (u:%1$s {%2$s: row.%2$s})
+                        SET u += row.%3$s, u.embedding = vector(row.%4$s, 384, FLOAT32)
+                        RETURN count(*)""")
+                .build();
+
+        TextSegment segment = TextSegment.from("Native vector");
+        Embedding embedding = embeddingModel.embed(segment).content();
+        vectorStore.add(embedding, segment);
+
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embedding)
+                .maxResults(1)
+                .build();
+
+        EmbeddingSearchResult<TextSegment> result = vectorStore.search(request);
+        assertThat(result.matches()).hasSize(1);
+        assertThat(result.matches().get(0).embedding()).isEqualTo(embedding);
+        assertThat(result.matches().get(0).embedded()).isEqualTo(segment);
+    }
+
+    @Test
     void should_filter_results_with_a_retrieval_query_starting_with_a_condition() {
         List<TextSegment> segments =
                 List.of(TextSegment.from("first"), TextSegment.from("second"), TextSegment.from("third"));

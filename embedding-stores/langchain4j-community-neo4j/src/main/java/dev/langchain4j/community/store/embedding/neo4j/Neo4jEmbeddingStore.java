@@ -153,7 +153,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
      * @param databaseName           the optional database name (default: "neo4j")
      * @param awaitIndexTimeout      the optional awaiting timeout for all indexes to come online, in seconds (default: 60s)
      * @param retrievalQuery         the optional retrieval query
-     * (default: "RETURN properties(node) AS metadata, node.`idProperty` AS `idProperty`, node.`textProperty` AS `textProperty`, node.`embeddingProperty` AS `embeddingProperty`, score")
+     * (default: "RETURN properties(node) AS metadata, node.`idProperty` AS `idProperty`, node.`textProperty` AS `textProperty`, toFloatList(node.`embeddingProperty`) AS `embeddingProperty`, score")
      * @param fullTextIndexName      the optional full-text index name, to perform a hybrid search (default: `fulltext`)
      * @param fullTextQuery          the optional full-text index query, required if we want to perform a hybrid search
      * @param fullTextRetrievalQuery the optional full-text retrieval query (default: {@code retrievalQuery})
@@ -219,8 +219,9 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
             `this.textProperty (default "textProperty")`,
             `this.embeddingProperty (default "embedding")`
         */
+        // toFloatList keeps a list as it is, and turns a native vector into a list (on Neo4j, only in Cypher 25)
         String defaultRetrievalQuery = String.format(
-                "RETURN properties(node) AS metadata, node.%1$s AS %1$s, node.%2$s AS %2$s, node.%3$s AS %3$s, score",
+                "RETURN properties(node) AS metadata, node.%1$s AS %1$s, node.%2$s AS %2$s, toFloatList(node.%3$s) AS %3$s, score",
                 this.sanitizedIdProperty, sanitizedText, sanitizedEmbeddingProperty);
         this.retrievalQuery = getOrDefault(retrievalQuery, defaultRetrievalQuery);
 
@@ -733,7 +734,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
 
         /**
          * @param retrievalQuery the optional retrieval query
-         * (default: "RETURN properties(node) AS metadata, node.`idProperty` AS `idProperty`, node.`textProperty` AS `textProperty`, node.`embeddingProperty` AS `embeddingProperty`, score")
+         * (default: "RETURN properties(node) AS metadata, node.`idProperty` AS `idProperty`, node.`textProperty` AS `textProperty`, toFloatList(node.`embeddingProperty`) AS `embeddingProperty`, score")
          */
         public Builder retrievalQuery(String retrievalQuery) {
             this.retrievalQuery = retrievalQuery;
