@@ -21,6 +21,11 @@ class Neo4jEmbeddingStoreWithCypher25SyntaxIT extends Neo4jEmbeddingStoreBaseTes
 
     private final MatchSearchClauseStrategy matchSearchClauseStrategy = new MatchSearchClauseStrategy();
 
+    @Override
+    protected SearchStrategy searchStrategy() {
+        return matchSearchClauseStrategy;
+    }
+
     @Test
     void should_search_using_match_search_syntax() {
         String gqlLabel = "GqlDocSimple";

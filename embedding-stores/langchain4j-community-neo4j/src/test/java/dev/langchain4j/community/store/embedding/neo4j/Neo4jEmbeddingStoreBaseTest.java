@@ -95,7 +95,15 @@ public abstract class Neo4jEmbeddingStoreBaseTest extends EmbeddingStoreIT {
                 .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
                 .dimension(384)
                 .label(LABEL_TO_SANITIZE)
+                .searchStrategy(searchStrategy())
                 .build();
+    }
+
+    /**
+     * The strategy of the store used by the tests inherited from {@link EmbeddingStoreIT}
+     */
+    protected SearchStrategy searchStrategy() {
+        return new VectorFunctionStrategy();
     }
 
     /*
