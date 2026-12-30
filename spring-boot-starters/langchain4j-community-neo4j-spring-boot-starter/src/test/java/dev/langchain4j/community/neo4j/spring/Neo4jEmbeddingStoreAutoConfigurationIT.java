@@ -114,6 +114,13 @@ class Neo4jEmbeddingStoreAutoConfigurationIT extends EmbeddingStoreAutoConfigura
         };
     }
 
+    // the inherited tests can only compare the exact values, which not every database keeps: the tests of the store
+    // compare them with a tolerance
+    @Override
+    protected boolean assertEmbedding() {
+        return false;
+    }
+
     @Override
     protected String dimensionPropertyKey() {
         return "langchain4j.community.neo4j.dimension";

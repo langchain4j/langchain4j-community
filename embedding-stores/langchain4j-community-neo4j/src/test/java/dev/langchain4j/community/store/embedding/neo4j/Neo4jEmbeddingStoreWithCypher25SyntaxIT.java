@@ -26,6 +26,12 @@ class Neo4jEmbeddingStoreWithCypher25SyntaxIT extends Neo4jEmbeddingStoreBaseTes
         return matchSearchClauseStrategy;
     }
 
+    // native vectors of 32 bits keep the exact values
+    @Override
+    protected boolean assertEmbedding() {
+        return true;
+    }
+
     @Test
     void should_search_using_match_search_syntax() {
         String gqlLabel = "GqlDocSimple";

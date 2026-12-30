@@ -82,7 +82,7 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                 .label(labelName)
                 .indexName("customIdxName")
                 .retrievalQuery(
-                        "RETURN {foo: 'bar'} AS metadata, node.text AS text, node.embedding AS embedding, node.id AS id, score")
+                        "RETURN {foo: 'bar'} AS metadata, node.text AS text, toFloatList(node.embedding) AS embedding, node.id AS id, score")
                 .build();
 
         String text = randomUUID();
@@ -103,7 +103,7 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
         EmbeddingMatch<TextSegment> match = relevant.get(0);
         assertThat(match.score()).isCloseTo(1, withPercentage(1));
         assertThat(match.embeddingId()).isEqualTo(id);
-        assertThat(match.embedding()).isEqualTo(embedding);
+        assertCloseTo(match.embedding().vector(), embedding);
 
         TextSegment customMeta = TextSegment.from(text, Metadata.from("foo", "bar"));
         assertThat(match.embedded()).isEqualTo(customMeta);
@@ -131,7 +131,7 @@ class Neo4jEmbeddingStoreIT extends Neo4jEmbeddingStoreBaseTest {
                     .indexName("idxWithCondition")
                     .retrievalQuery(
                             keyword
-                                    + " node.text = 'first' OR node.text = 'second' RETURN properties(node) AS metadata, node.text AS text, node.embedding AS embedding, node.id AS id, score")
+                                    + " node.text = 'first' OR node.text = 'second' RETURN properties(node) AS metadata, node.text AS text, toFloatList(node.embedding) AS embedding, node.id AS id, score")
                     .build();
             embeddingStore.addAll(embeddingModel.embedAll(segments).content(), segments);
 
