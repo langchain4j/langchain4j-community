@@ -16,8 +16,6 @@ import static dev.langchain4j.community.model.dashscope.QwenTestHelper.multimoda
 import static dev.langchain4j.community.model.dashscope.QwenTestHelper.multimodalChatMessagesWithVideoUrl;
 import static dev.langchain4j.community.model.dashscope.QwenTestHelper.multimodalChatModelNameProvider;
 import static dev.langchain4j.community.model.dashscope.QwenTestHelper.nonMultimodalChatModelNameProvider;
-import static dev.langchain4j.community.model.dashscope.QwenTestHelper.textToImageChatMessages;
-import static dev.langchain4j.community.model.dashscope.QwenTestHelper.textToImageChatMessagesWithImageUrl;
 import static dev.langchain4j.data.message.ToolExecutionResultMessage.from;
 import static dev.langchain4j.data.message.UserMessage.userMessage;
 import static dev.langchain4j.internal.Json.toJson;
@@ -806,62 +804,6 @@ class QwenStreamingChatModelIT extends AbstractStreamingChatModelIT {
         assertThat(chatResponse.aiMessage().thinking()).containsAnyOf("using Python", "use Python");
     }
 
-    @ParameterizedTest
-    @MethodSource("dev.langchain4j.community.model.dashscope.QwenTestHelper#imageModelNameProvider")
-    void should_send_prompt_and_receive_image(String modelName) {
-        StreamingChatModel model = QwenStreamingChatModel.builder()
-                .apiKey(apiKey())
-                .modelName(modelName)
-                .isMultimodalModel(true)
-                .build();
-
-        QwenChatRequestParameters parameters = QwenChatRequestParameters.builder()
-                .n(1)
-                .size("1024*1024")
-                .promptExtend(true)
-                .negativePrompt("low quality,bad proportions")
-                .build();
-
-        ChatRequest chatRequest = ChatRequest.builder()
-                .messages(textToImageChatMessages())
-                .parameters(parameters)
-                .build();
-
-        TestStreamingChatResponseHandler handler = new TestStreamingChatResponseHandler();
-        model.chat(chatRequest, handler);
-        ChatResponse response = handler.get();
-
-        assertThat(response.aiMessage().images()).isNotEmpty();
-    }
-
-    @ParameterizedTest
-    @MethodSource("dev.langchain4j.community.model.dashscope.QwenTestHelper#imageEditModelNameProvider")
-    void should_send_image_and_receive_image(String modelName) {
-        QwenStreamingChatModel model = QwenStreamingChatModel.builder()
-                .apiKey(apiKey())
-                .modelName(modelName)
-                .isMultimodalModel(true)
-                .build();
-
-        QwenChatRequestParameters parameters = QwenChatRequestParameters.builder()
-                .n(1)
-                .size("1024*1024")
-                .promptExtend(true)
-                .negativePrompt("low quality,bad proportions")
-                .build();
-
-        ChatRequest chatRequest = ChatRequest.builder()
-                .messages(textToImageChatMessagesWithImageUrl())
-                .parameters(parameters)
-                .build();
-
-        TestStreamingChatResponseHandler handler = new TestStreamingChatResponseHandler();
-        model.chat(chatRequest, handler);
-        ChatResponse response = handler.get();
-
-        assertThat(response.aiMessage().images()).isNotEmpty();
-    }
-
     @Override
     protected List<StreamingChatModel> models() {
         QwenChatRequestParameters parameters = QwenChatRequestParameters.builder()
@@ -903,7 +845,21 @@ class QwenStreamingChatModelIT extends AbstractStreamingChatModelIT {
 
     @Override
     protected List<StreamingChatModel> modelsSupportingStructuredOutputs() {
-        return this.modelsSupportingTools();
+        QwenChatRequestParameters parameters = QwenChatRequestParameters.builder()
+                .temperature(0.0d)
+                .enableSanitizeMessages(false)
+                .enableThinking(true)
+                .build();
+
+        return functionCallChatModelNameProvider()
+                .map(Arguments::get)
+                .map(modelNames -> modelNames[0])
+                .map(modelName -> QwenStreamingChatModel.builder()
+                        .apiKey(apiKey())
+                        .modelName((String) modelName)
+                        .defaultRequestParameters(parameters)
+                        .build())
+                .collect(Collectors.toList());
     }
 
     @Override

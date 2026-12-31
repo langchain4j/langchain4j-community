@@ -89,7 +89,7 @@ class QwenChatModelAsyncTest {
         }
     }
 
-    // Note: QWEN3_7_MAX is routed to the text-generation endpoint (see QwenHelper#isMultimodalModelName)
+    // Note: QWEN_PLUS is routed to the text-generation endpoint (see QwenHelper#isMultimodalModelName)
     // and TEST_MULTIMODAL_MODEL_NAME to the multimodal one; the path assertions below depend on this
     // routing, so these model names must not be replaced with multimodal-routed ones.
     private static QwenChatModel model(String modelName) {
@@ -102,7 +102,7 @@ class QwenChatModelAsyncTest {
 
     @Test
     void synchronous_chat_is_stubbed_correctly() {
-        ChatResponse response = model(QwenModelName.QWEN3_7_MAX)
+        ChatResponse response = model(QwenModelName.QWEN_PLUS)
                 .chat(ChatRequest.builder()
                         .messages(List.of(UserMessage.from("hi")))
                         .build());
@@ -115,7 +115,7 @@ class QwenChatModelAsyncTest {
     void chatAsync_should_not_block_caller_and_complete_with_parsed_response() throws Exception {
         responseDelayMillis = 300;
 
-        CompletableFuture<ChatResponse> future = model(QwenModelName.QWEN3_7_MAX)
+        CompletableFuture<ChatResponse> future = model(QwenModelName.QWEN_PLUS)
                 .chatAsync(ChatRequest.builder()
                         .messages(List.of(UserMessage.from("hi")))
                         .build());
@@ -134,7 +134,7 @@ class QwenChatModelAsyncTest {
         responseStatus = 401;
         responseBody = "{\"request_id\":\"stub-3\",\"code\":\"InvalidApiKey\",\"message\":\"bad key\"}";
 
-        CompletableFuture<ChatResponse> future = model(QwenModelName.QWEN3_7_MAX)
+        CompletableFuture<ChatResponse> future = model(QwenModelName.QWEN_PLUS)
                 .chatAsync(ChatRequest.builder()
                         .messages(List.of(UserMessage.from("hi")))
                         .build());

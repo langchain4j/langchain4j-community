@@ -698,7 +698,21 @@ class QwenChatModelIT extends AbstractChatModelIT {
 
     @Override
     protected List<ChatModel> modelsSupportingStructuredOutputs() {
-        return this.modelsSupportingTools();
+        QwenChatRequestParameters parameters = QwenChatRequestParameters.builder()
+                .temperature(0.0d)
+                .enableSanitizeMessages(false)
+                .enableThinking(true)
+                .build();
+
+        return functionCallChatModelNameProvider()
+                .map(Arguments::get)
+                .map(modelNames -> modelNames[0])
+                .map(modelName -> QwenChatModel.builder()
+                        .apiKey(apiKey())
+                        .modelName((String) modelName)
+                        .defaultRequestParameters(parameters)
+                        .build())
+                .collect(Collectors.toList());
     }
 
     @Override
