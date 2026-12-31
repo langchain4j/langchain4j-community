@@ -1,6 +1,6 @@
 package dev.langchain4j.community.model.dashscope;
 
-import static dev.langchain4j.community.model.dashscope.QwenModelName.QWEN3_8_MAX;
+import static dev.langchain4j.community.model.dashscope.QwenModelName.QWEN4_MAX;
 import static dev.langchain4j.community.model.dashscope.QwenTestHelper.apiKey;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,7 +20,7 @@ class QwenChatModelReasoningIT {
 
         // given
         ChatModel model =
-                QwenChatModel.builder().apiKey(apiKey()).modelName(QWEN3_8_MAX).build();
+                QwenChatModel.builder().apiKey(apiKey()).modelName(QWEN4_MAX).build();
 
         UserMessage userMessage1 = UserMessage.from("What is the capital of Germany?");
 

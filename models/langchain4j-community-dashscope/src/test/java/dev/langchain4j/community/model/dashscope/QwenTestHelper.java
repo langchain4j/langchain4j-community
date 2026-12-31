@@ -39,28 +39,28 @@ class QwenTestHelper {
     public static final String TEST_MULTIMODAL_MODEL_NAME = QwenModelName.QWEN3_VL_PLUS;
 
     public static Stream<Arguments> languageModelNameProvider() {
-        // QwenLanguageModel uses the legacy text-generation API, which qwen3.8 models do not serve
+        // QwenLanguageModel uses the legacy text-generation API, which qwen3.8/qwen4 models do not serve
         return Stream.of(Arguments.of(QwenModelName.QWEN3_7_MAX));
     }
 
     public static Stream<Arguments> nonMultimodalChatModelNameProvider() {
-        return Stream.of(Arguments.of(TEST_TEXT_MODEL_NAME), Arguments.of(QwenModelName.QWEN3_8_MAX));
+        return Stream.of(Arguments.of(TEST_TEXT_MODEL_NAME), Arguments.of(QwenModelName.QWEN4_MAX));
     }
 
     public static Stream<Arguments> reasoningChatModelNameProvider() {
         // Only streaming output is supported.
-        return Stream.of(Arguments.of(TEST_TEXT_MODEL_NAME), Arguments.of(QwenModelName.QWEN3_8_MAX));
+        return Stream.of(Arguments.of(TEST_TEXT_MODEL_NAME), Arguments.of(QwenModelName.QWEN4_MAX));
     }
 
     public static Stream<Arguments> functionCallChatModelNameProvider() {
         // Hybrid-thinking models (like qwen3.8-flash) reject ToolChoice.REQUIRED while thinking is
         // enabled and may skip AUTO tool calls while thinking is disabled, so tool tests use the
         // flagship model with thinking disabled instead.
-        return Stream.of(Arguments.of(QwenModelName.QWEN3_8_MAX));
+        return Stream.of(Arguments.of(QwenModelName.QWEN4_MAX));
     }
 
     public static Stream<Arguments> codeInterpreterModelNameProvider() {
-        // qwen3.8 models do not support the code_interpreter tool yet
+        // qwen3.8/qwen4 models do not support the code_interpreter tool yet
         return Stream.of(Arguments.of(QwenModelName.QWEN3_7_MAX));
     }
 
@@ -74,7 +74,7 @@ class QwenTestHelper {
         return Stream.of(
                 Arguments.of(TEST_TEXT_MODEL_NAME),
                 Arguments.of(TEST_MULTIMODAL_MODEL_NAME),
-                Arguments.of(QwenModelName.QWEN3_8_MAX));
+                Arguments.of(QwenModelName.QWEN4_MAX));
     }
 
     public static Stream<Arguments> mtChatModelNameProvider() {
@@ -98,11 +98,11 @@ class QwenTestHelper {
     }
 
     public static Stream<Arguments> imageModelNameProvider() {
-        return Stream.of(Arguments.of(QwenModelName.QWEN_IMAGE_2_0), Arguments.of(QwenModelName.QWEN_IMAGE_3_0));
+        return Stream.of(Arguments.of(QwenModelName.QWEN_IMAGE_3_0), Arguments.of(QwenModelName.QWEN_IMAGE_3_5));
     }
 
     public static Stream<Arguments> imageEditModelNameProvider() {
-        return Stream.of(Arguments.of(QwenModelName.QWEN_IMAGE_2_0), Arguments.of(QwenModelName.QWEN_IMAGE_3_0));
+        return Stream.of(Arguments.of(QwenModelName.QWEN_IMAGE_3_0), Arguments.of(QwenModelName.QWEN_IMAGE_3_5));
     }
 
     public static String apiKey() {

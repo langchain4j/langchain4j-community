@@ -18,6 +18,7 @@ public class QwenModelName {
     @Deprecated // retired, use QWEN3_8_MAX or newer models instead
     public static final String QWEN_MAX_LATEST = "qwen-max-latest"; // Qwen max model, latest version
 
+    @Deprecated
     public static final String QWEN_LONG = "qwen-long"; // Qwen long model, 10m context
 
     @Deprecated // retired
@@ -122,14 +123,27 @@ public class QwenModelName {
     @Deprecated // to be retired on 2026-10-10, use QWEN3_7_MAX or QWEN3_8_MAX instead
     public static final String QWEN3_MAX = "qwen3-max"; // Qwen max model, stable version (v3)
 
+    @Deprecated // use QWEN3_8_FLASH or newer models instead
     public static final String QWEN3_5_PLUS = "qwen3.5-plus"; // Qwen plus model, stable version (v3.5)
+
+    @Deprecated // use QWEN3_8_FLASH or newer models instead
     public static final String QWEN3_5_FLASH = "qwen3.5-flash"; // Qwen flash model, stable version (v3.5)
+
+    @Deprecated // use QWEN3_8_FLASH or newer models instead
     public static final String QWEN3_6_PLUS = "qwen3.6-plus"; // Qwen plus model, stable version (v3.6)
+
+    @Deprecated // use QWEN3_8_FLASH or newer models instead
     public static final String QWEN3_6_FLASH = "qwen3.6-flash"; // Qwen flash model, stable version (v3.6)
+
+    @Deprecated // use QWEN3_8_FLASH or newer models instead
     public static final String QWEN3_7_PLUS = "qwen3.7-plus"; // Qwen plus model, stable version (v3.7)
+
+    @Deprecated // use QWEN4_MAX instead
     public static final String QWEN3_7_MAX = "qwen3.7-max"; // Qwen max model, stable version (v3.7)
+
     public static final String QWEN3_8_MAX = "qwen3.8-max"; // Qwen max model, stable version (v3.8)
     public static final String QWEN3_8_FLASH = "qwen3.8-flash"; // Qwen flash model, stable version (v3.8)
+    public static final String QWEN4_MAX = "qwen4-max"; // Qwen max model, stable version (v4)
 
     @Deprecated // to be retired on 2026-10-10, use QWEN3_VL_PLUS instead
     public static final String QWEN_VL_PLUS =
@@ -197,10 +211,16 @@ public class QwenModelName {
     @Deprecated // to be retired on 2026-10-10, use QWEN_IMAGE_3_0 instead
     public static final String QWEN_IMAGE_EDIT_MAX = "qwen-image-edit-max";
 
+    // Use with QwenChatModel only; qwen-image-2.0, qwen-image-3.0, and qwen-image-3.5 do not support SSE streaming
+    @Deprecated // use QWEN_IMAGE_3_0 or QWEN_IMAGE_3_5 instead
     public static final String QWEN_IMAGE_2_0 = "qwen-image-2.0"; // Image generation + editing
+
+    @Deprecated // use QWEN_IMAGE_3_0_PRO or QWEN_IMAGE_3_5 instead
     public static final String QWEN_IMAGE_2_0_PRO = "qwen-image-2.0-pro"; // Image generation + editing, more parameters
+
     public static final String QWEN_IMAGE_3_0 = "qwen-image-3.0";
     public static final String QWEN_IMAGE_3_0_PRO = "qwen-image-3.0-pro";
+    public static final String QWEN_IMAGE_3_5 = "qwen-image-3.5";
 
     // Use with QwenEmbeddingModel
     @Deprecated

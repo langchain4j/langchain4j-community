@@ -1,6 +1,6 @@
 package dev.langchain4j.community.model.dashscope;
 
-import static dev.langchain4j.community.model.dashscope.QwenModelName.QWEN3_8_MAX;
+import static dev.langchain4j.community.model.dashscope.QwenModelName.QWEN4_MAX;
 import static dev.langchain4j.community.model.dashscope.QwenTestHelper.apiKey;
 import static dev.langchain4j.internal.Utils.readBytes;
 import static java.util.Collections.singletonList;
@@ -19,7 +19,7 @@ class QwenAiServicesWithToolsIT extends AbstractAiServiceWithToolsIT {
 
     @Override
     protected List<ChatModel> models() {
-        // qwen3.8-max calls AUTO tools reliably with thinking mode enabled
+        // qwen4-max calls AUTO tools reliably with thinking mode enabled
         // (qwen3.8-flash intermittently answers arithmetic prompts directly)
         QwenChatRequestParameters parameters = QwenChatRequestParameters.builder()
                 .temperature(0.0d)
@@ -28,7 +28,7 @@ class QwenAiServicesWithToolsIT extends AbstractAiServiceWithToolsIT {
 
         return singletonList(QwenChatModel.builder()
                 .apiKey(apiKey())
-                .modelName(QWEN3_8_MAX)
+                .modelName(QWEN4_MAX)
                 .defaultRequestParameters(parameters)
                 .build());
     }
@@ -47,11 +47,18 @@ class QwenAiServicesWithToolsIT extends AbstractAiServiceWithToolsIT {
 
         ChatModel qwenModel = QwenChatModel.builder()
                 .apiKey(apiKey())
-                .modelName(QWEN3_8_MAX)
+                .modelName(QWEN4_MAX)
                 .defaultRequestParameters(parameters)
                 .build();
 
         super.should_execute_immediate_tool_with_primitive_parameters(qwenModel);
+    }
+
+    @Override
+    protected boolean supportsMapParameters() {
+        // qwen4-max strictly follows the generated {"type":"object","properties":{}} schema
+        // for Map parameters and returns an empty object {} instead of inferring arbitrary keys.
+        return false;
     }
 
     @Override

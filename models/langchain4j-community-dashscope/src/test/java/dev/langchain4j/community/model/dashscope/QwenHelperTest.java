@@ -169,6 +169,8 @@ public class QwenHelperTest {
         assertTrue(isMultimodalModelName("qwen3.6-max-preview"));
         assertTrue(isMultimodalModelName("qwen3.5-plus"));
         assertTrue(isMultimodalModelName("qwen3.6-flash-2026-04-16"));
+        assertTrue(isMultimodalModelName(QwenModelName.QWEN4_MAX));
+        assertTrue(isMultimodalModelName(QwenModelName.QWEN_IMAGE_3_5));
 
         // should be treated as text-only models
         assertFalse(isMultimodalModelName("qwen-max"));
