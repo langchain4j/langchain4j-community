@@ -31,8 +31,7 @@ import java.util.Set;
 public class LLMGraphTransformer implements GraphTransformer {
 
     private static final String DEFAULT_NODE_TYPE = "Node";
-    private static final PromptTemplate SYSTEM_TEMPLATE = PromptTemplate.from(
-            """
+    private static final PromptTemplate SYSTEM_TEMPLATE = PromptTemplate.from("""
                     You are a top-tier algorithm designed for extracting information in structured formats to build a knowledge graph.
                     Your task is to identify entities and relations from a given text and generate output in JSON format.
                     Each object should have keys: 'head', 'head_type', 'relation', 'tail', and 'tail_type'.
@@ -41,8 +40,7 @@ public class LLMGraphTransformer implements GraphTransformer {
                     IMPORTANT NOTES:\n- Don't add any explanation or extra text.
                     {{additional}}
                     """);
-    private static final PromptTemplate USER_TEMPLATE = PromptTemplate.from(
-            """
+    private static final PromptTemplate USER_TEMPLATE = PromptTemplate.from("""
                     Based on the following example, extract entities and relations from the provided text.
                     {{nodes}}
                     {{rels}}
@@ -67,7 +65,7 @@ public class LLMGraphTransformer implements GraphTransformer {
      *
      * @param chatModel              the {@link ChatModel} (required)
      * @param allowedNodes           Specifies which node types are allowed in the graph. If null or empty allows all node types (default: [])
-     * @param allowedRelationships   Specifies which relationship types are allowed in the graph. If null or empty allows all relationship types (default: [])
+     * @param allowedRelationships   Specifies which relationship types are allowed in the graph. Relationships of other types returned by the model are dropped, ignoring the case. If null or empty allows all relationship types (default: [])
      * @param prompt                 The chat messages to pass to the LLM with additional instructions. (optional)
      * @param additionalInstructions Allows you to add additional instructions to the prompt without having to change the whole prompt (default: '')
      * @param maxAttempts            Retry N times the transformation if it fails (default: 1)
@@ -144,13 +142,17 @@ public class LLMGraphTransformer implements GraphTransformer {
                 continue;
             }
 
+            String relation = rel.get("relation");
+            if (!isAllowedRelationship(relation)) {
+                continue;
+            }
+
             GraphNode sourceNode = GraphNode.from(rel.get("head"), rel.getOrDefault("head_type", DEFAULT_NODE_TYPE));
             GraphNode targetNode = GraphNode.from(rel.get("tail"), rel.getOrDefault("tail_type", DEFAULT_NODE_TYPE));
 
             nodesSet.add(sourceNode);
             nodesSet.add(targetNode);
 
-            String relation = rel.get("relation");
             GraphEdge edge = GraphEdge.from(sourceNode, targetNode, relation);
             relationships.add(edge);
         }
@@ -160,6 +162,12 @@ public class LLMGraphTransformer implements GraphTransformer {
         }
 
         return new GraphDocument(nodesSet, relationships, document);
+    }
+
+    // the allowed types are part of the prompt, but the model may return others
+    private boolean isAllowedRelationship(String relation) {
+        return allowedRelationships.isEmpty()
+                || allowedRelationships.stream().anyMatch(allowed -> allowed.equalsIgnoreCase(relation));
     }
 
     private List<Map<String, String>> getJsonResult(List<ChatMessage> messages) {
@@ -220,6 +228,7 @@ public class LLMGraphTransformer implements GraphTransformer {
 
         /**
          * Sets the allowed relationship types in the graph.
+         * Relationships of other types returned by the model are dropped, ignoring the case.
          *
          * @param allowedRelationships a list of allowed relationship types, null or empty allows all (default: [])
          * @return the Builder instance

@@ -107,6 +107,8 @@ public class ParentChildEmbeddingStoreIngestor extends EmbeddingStoreIngestor {
         if (documentChildSplitter != null) {
             TokenUsage totalUsage = new TokenUsage();
             for (TextSegment segment : segments) {
+                beforeChildSegments(segment);
+
                 // Convert back to Document to apply DocumentSplitter
                 Document parentDoc = Document.from(segment.text(), segment.metadata());
                 List<TextSegment> childSegments = documentChildSplitter.split(parentDoc).stream()
@@ -127,10 +129,27 @@ public class ParentChildEmbeddingStoreIngestor extends EmbeddingStoreIngestor {
         log.debug("Finished embedding {} text segments", segments.size());
 
         log.debug("Starting to store {} text segments into the embedding store", segments.size());
-        embeddingStore.addAll(embeddingsResponse.content(), segments);
+        addParentSegments(embeddingsResponse.content(), segments);
         log.debug("Finished storing {} text segments into the embedding store", segments.size());
 
         return new IngestionResult(embeddingsResponse.tokenUsage());
+    }
+
+    /**
+     * Called before a parent segment is split into the child segments to store. Does nothing by default.
+     *
+     * @param parentSegment the transformed parent segment
+     */
+    protected void beforeChildSegments(TextSegment parentSegment) {}
+
+    /**
+     * Stores the parent segments themselves, when there is no {@link #documentChildSplitter}.
+     *
+     * @param embeddings     the embeddings of the parent segments
+     * @param parentSegments the transformed parent segments
+     */
+    protected void addParentSegments(List<Embedding> embeddings, List<TextSegment> parentSegments) {
+        embeddingStore.addAll(embeddings, parentSegments);
     }
 
     public static ParentChildEmbeddingStoreIngestor.Builder builder() {

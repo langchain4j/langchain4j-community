@@ -5,6 +5,7 @@ import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtil
 import static dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingUtils.DEFAULT_TEXT_PROP;
 import static dev.langchain4j.internal.Utils.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.assertj.core.data.Percentage.withPercentage;
 
 import dev.langchain4j.data.document.Metadata;
@@ -26,7 +27,6 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.TestInfo;
 import org.neo4j.cypherdsl.support.schema_name.SchemaNames;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
@@ -41,6 +41,9 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 public abstract class Neo4jEmbeddingStoreBaseTest extends EmbeddingStoreIT {
 
+    // set by each failsafe execution in the pom.xml; without Maven, the tests run on the current Neo4j
+    protected static final String NEO4J_IMAGE = System.getProperty("neo4j.image", "neo4j:enterprise");
+    protected static final String RELATE_IDENTITY = System.getProperty("relate.identity", "Neo4j/current");
     protected static final String USERNAME = "neo4j";
     protected static final String ADMIN_PASSWORD = "adminPass";
     protected static final String LABEL_TO_SANITIZE = "Label ` to \\ sanitize";
@@ -54,14 +57,12 @@ public abstract class Neo4jEmbeddingStoreBaseTest extends EmbeddingStoreIT {
     protected static Session session;
 
     @BeforeAll
-    static void beforeAll(TestInfo testInfo) {
-        // If test class name contains "2026" the default neo4j version is ""2026.x.y-enterprise"
-        // otherwise the 5.26.y-enterprise
-        String defaultVersion = testInfo.getDisplayName().contains("2026") ? "2026.01.3-enterprise" : "5.26-enterprise";
-        String version = System.getProperty("neo4jVersion", defaultVersion);
-
-        neo4jContainer = new Neo4jContainer<>(DockerImageName.parse("neo4j:" + version))
+    static void beforeAll() {
+        neo4jContainer = new Neo4jContainer<>(DockerImageName.parse(NEO4J_IMAGE).asCompatibleSubstituteFor("neo4j"))
                 .withEnv("NEO4J_ACCEPT_LICENSE_AGREEMENT", "yes")
+                // Neo4j ignores the variables of Relate, and Relate those of Neo4j
+                .withEnv("RELATE_AUTH", USERNAME + ":" + ADMIN_PASSWORD)
+                .withEnv("RELATE_IDENTITY", RELATE_IDENTITY)
                 .withAdminPassword(ADMIN_PASSWORD);
 
         neo4jContainer.start();
@@ -95,7 +96,24 @@ public abstract class Neo4jEmbeddingStoreBaseTest extends EmbeddingStoreIT {
                 .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
                 .dimension(384)
                 .label(LABEL_TO_SANITIZE)
+                .searchStrategy(searchStrategy())
                 .build();
+    }
+
+    /**
+     * The tests inherited from {@link EmbeddingStoreIT} can only compare the exact values, which not every database
+     * keeps with the default strategy: see {@link #assertCloseTo}
+     */
+    @Override
+    protected boolean assertEmbedding() {
+        return false;
+    }
+
+    /**
+     * The strategy of the store used by the tests inherited from {@link EmbeddingStoreIT}
+     */
+    protected SearchStrategy searchStrategy() {
+        return new VectorFunctionStrategy();
     }
 
     /*
@@ -135,7 +153,7 @@ public abstract class Neo4jEmbeddingStoreBaseTest extends EmbeddingStoreIT {
         EmbeddingMatch<TextSegment> match = relevant.get(0);
         assertThat(match.score()).isCloseTo(1, withPercentage(1));
         assertThat(match.embeddingId()).isEqualTo(id);
-        assertThat(match.embedding()).isEqualTo(embedding);
+        assertCloseTo(match.embedding().vector(), embedding);
         assertThat(match.embedded()).isEqualTo(segment);
 
         checkEntitiesCreated(relevant.size(), labelName, iterator -> {
@@ -173,8 +191,21 @@ public abstract class Neo4jEmbeddingStoreBaseTest extends EmbeddingStoreIT {
 
         assertThat(node.get(idProp).asString()).isEqualTo(match.embeddingId());
 
-        List<Float> floats = node.get(DEFAULT_EMBEDDING_PROP).asList(Value::asFloat);
-        assertThat(floats).isEqualTo(embedding.vectorAsList());
+        List<Float> floats = session.run(
+                        "MATCH (n) WHERE elementId(n) = $id RETURN toFloatList(n[$embeddingProperty]) AS embedding",
+                        Map.of("id", node.elementId(), "embeddingProperty", DEFAULT_EMBEDDING_PROP))
+                .single()
+                .get("embedding")
+                .asList(Value::asFloat);
+        assertCloseTo(Embedding.from(floats).vector(), embedding);
+    }
+
+    /**
+     * A database can store the embeddings with 16 bits: the tolerance is above that rounding error, which is less than
+     * 0.00025 for the values between -1 and 1, and far below the difference between the embeddings of two texts.
+     */
+    static void assertCloseTo(float[] actual, Embedding expected) {
+        assertThat(actual).containsExactly(expected.vector(), within(0.0005f));
     }
 
     void checkPropKeys(Node node, String idProp, List<String> otherProps) {

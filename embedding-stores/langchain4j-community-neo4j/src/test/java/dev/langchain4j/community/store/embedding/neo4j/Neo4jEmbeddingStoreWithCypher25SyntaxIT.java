@@ -13,11 +13,24 @@ import dev.langchain4j.store.embedding.filter.Filter;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-class Neo4jEmbeddingStoreWith2026SyntaxTest extends Neo4jEmbeddingStoreBaseTest {
+@Tag("requires-cypher-25")
+class Neo4jEmbeddingStoreWithCypher25SyntaxIT extends Neo4jEmbeddingStoreBaseTest {
 
     private final MatchSearchClauseStrategy matchSearchClauseStrategy = new MatchSearchClauseStrategy();
+
+    @Override
+    protected SearchStrategy searchStrategy() {
+        return matchSearchClauseStrategy;
+    }
+
+    // native vectors of 32 bits keep the exact values
+    @Override
+    protected boolean assertEmbedding() {
+        return true;
+    }
 
     @Test
     void should_search_using_match_search_syntax() {
@@ -105,5 +118,95 @@ class Neo4jEmbeddingStoreWith2026SyntaxTest extends Neo4jEmbeddingStoreBaseTest 
         EmbeddingSearchResult<TextSegment> result = gqlStore.search(request);
         assertThat(result.matches()).hasSize(1);
         assertThat(result.matches().get(0).embedded().text()).isEqualTo("Apple Pie");
+    }
+
+    @Test
+    void should_store_embeddings_as_native_vectors() {
+        EmbeddingStore<TextSegment> vectorStore = Neo4jEmbeddingStore.builder()
+                .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                .dimension(384)
+                .label("NativeVector")
+                .indexName("native_vector")
+                .searchStrategy(matchSearchClauseStrategy)
+                .build();
+
+        TextSegment segment = TextSegment.from("Native vector");
+        Embedding embedding = embeddingModel.embed(segment).content();
+        vectorStore.add(embedding, segment);
+
+        String type = session.run("CYPHER 25 MATCH (n:NativeVector) RETURN valueType(n.embedding) AS type")
+                .single()
+                .get("type")
+                .asString();
+        assertThat(type).startsWith("VECTOR<FLOAT32 NOT NULL>(384)");
+
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embedding)
+                .maxResults(1)
+                .build();
+
+        EmbeddingSearchResult<TextSegment> result = vectorStore.search(request);
+        assertThat(result.matches()).hasSize(1);
+        assertThat(result.matches().get(0).embedding()).isEqualTo(embedding);
+        assertThat(result.matches().get(0).embedded()).isEqualTo(segment);
+    }
+
+    @Test
+    void should_search_native_vectors_and_the_embeddings_already_stored_by_another_strategy() {
+        TextSegment oldSegment = TextSegment.from("stored before");
+        TextSegment newSegment = TextSegment.from("stored after");
+        storeForMixedEmbeddings(new VectorFunctionStrategy())
+                .add(embeddingModel.embed(oldSegment).content(), oldSegment);
+
+        EmbeddingStore<TextSegment> store = storeForMixedEmbeddings(matchSearchClauseStrategy);
+        store.add(embeddingModel.embed(newSegment).content(), newSegment);
+
+        EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(embeddingModel.embed("stored before").content())
+                .maxResults(10)
+                .build();
+        assertThat(store.search(request).matches())
+                .extracting(match -> match.embedded().text())
+                .containsExactly("stored before", "stored after");
+    }
+
+    private EmbeddingStore<TextSegment> storeForMixedEmbeddings(SearchStrategy strategy) {
+        return Neo4jEmbeddingStore.builder()
+                .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                .dimension(384)
+                .label("MixedEmbeddings")
+                .indexName("mixed_embeddings")
+                .searchStrategy(strategy)
+                .build();
+    }
+
+    @Test
+    void should_filter_results_with_a_retrieval_query_starting_with_a_condition() {
+        List<TextSegment> segments =
+                List.of(TextSegment.from("first"), TextSegment.from("second"), TextSegment.from("third"));
+
+        for (String keyword : List.of("WHERE", "AND")) {
+            clearStore();
+            EmbeddingStore<TextSegment> gqlStore = Neo4jEmbeddingStore.builder()
+                    .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                    .dimension(384)
+                    .label("GqlDocCondition")
+                    .indexName("new_syntax_4")
+                    .searchStrategy(matchSearchClauseStrategy)
+                    .retrievalQuery(
+                            keyword
+                                    + " node.text = 'first' OR node.text = 'second' RETURN properties(node) AS metadata, node.text AS text, toFloatList(node.embedding) AS embedding, node.id AS id, score")
+                    .build();
+            gqlStore.addAll(embeddingModel.embedAll(segments).content(), segments);
+
+            EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                    .queryEmbedding(embeddingModel.embed("first").content())
+                    .maxResults(10)
+                    .build();
+            assertThat(gqlStore.search(request).matches())
+                    .as(keyword)
+                    .extracting(match -> match.embedded().text())
+                    .containsExactlyInAnyOrder("first", "second");
+        }
     }
 }

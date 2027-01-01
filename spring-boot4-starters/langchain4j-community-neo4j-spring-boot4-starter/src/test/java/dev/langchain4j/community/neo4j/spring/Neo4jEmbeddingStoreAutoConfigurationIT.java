@@ -28,14 +28,21 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 class Neo4jEmbeddingStoreAutoConfigurationIT extends EmbeddingStoreAutoConfigurationIT {
 
-    private static final String NEO4J_VERSION = System.getProperty("neo4jVersion", "5.26");
+    // set by each failsafe execution in the pom.xml; without Maven, the tests run on the current Neo4j
+    private static final String NEO4J_IMAGE = System.getProperty("neo4j.image", "neo4j:enterprise");
+    private static final String RELATE_IDENTITY = System.getProperty("relate.identity", "Neo4j/current");
     private static final String USERNAME = "neo4j";
     private static final String ADMIN_PASSWORD = "adminPass";
     public static final String CUSTOM_LABEL = "TestLabel";
 
     @Container
-    static Neo4jContainer<?> neo4jContainer =
-            new Neo4jContainer<>(DockerImageName.parse("neo4j:" + NEO4J_VERSION)).withAdminPassword(ADMIN_PASSWORD);
+    static Neo4jContainer<?> neo4jContainer = new Neo4jContainer<>(
+                    DockerImageName.parse(NEO4J_IMAGE).asCompatibleSubstituteFor("neo4j"))
+            .withEnv("NEO4J_ACCEPT_LICENSE_AGREEMENT", "yes")
+            // Neo4j ignores the variables of Relate, and Relate those of Neo4j
+            .withEnv("RELATE_AUTH", USERNAME + ":" + ADMIN_PASSWORD)
+            .withEnv("RELATE_IDENTITY", RELATE_IDENTITY)
+            .withAdminPassword(ADMIN_PASSWORD);
 
     private static Session session;
 
@@ -105,6 +112,13 @@ class Neo4jEmbeddingStoreAutoConfigurationIT extends EmbeddingStoreAutoConfigura
             "langchain4j.community.neo4j.auth.password=" + ADMIN_PASSWORD,
             "langchain4j.community.neo4j.label=" + CUSTOM_LABEL
         };
+    }
+
+    // the inherited tests can only compare the exact values, which not every database keeps: the tests of the store
+    // compare them with a tolerance
+    @Override
+    protected boolean assertEmbedding() {
+        return false;
     }
 
     @Override

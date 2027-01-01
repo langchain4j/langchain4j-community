@@ -114,7 +114,6 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
                     .getCypher();
             session.run(query, params);
         } catch (Neo4jException e) {
-            getDescriptiveProcedureNotFoundError(e);
             throw new RuntimeException(e);
         }
     }
@@ -136,7 +135,6 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
                     .map(ChatMessageDeserializer::messageFromJson)
                     .toList();
         } catch (Neo4jException e) {
-            getDescriptiveProcedureNotFoundError(e);
             throw new RuntimeException(e);
         }
     }
@@ -184,60 +182,68 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
         String memoryId = toMemoryIdString(memoryIdObj);
 
         ensureNotEmpty(messages, "messages");
-        List<Map<String, String>> messagesValues = messages.stream()
-                .map(ChatMessageSerializer::messageToJson)
-                .map(i -> Map.of(messageProperty, i))
-                .toList();
+        List<String> messagesValues =
+                messages.stream().map(ChatMessageSerializer::messageToJson).toList();
 
         createSessionNode(memoryId);
 
         try (var session = session()) {
             /*
             build a
-            MATCH (s:%<memoryLabel>) WHERE s.<idProperty> = $memoryId
-            OPTIONAL MATCH (s)-[lastRel:<lastMessageRelType>]->(lastNode)
-            CALL apoc.create.nodes([$label], $messages)
-            YIELD node
-            WITH collect(node) AS nodes, s, lastNode, lastRel
-            CALL apoc.nodes.link(nodes, $relType, {avoidDuplicates: true})
-            WITH nodes[-1] AS new, s, lastNode, lastRel
+            MATCH (s:<memoryLabel>) WHERE s.<idProperty> = $memoryId
+            SET s.<idProperty> = $memoryId
+            WITH s
+            OPTIONAL MATCH (s)-[:<lastMessageRelType>]->()<-[:<nextMessageRelType>*0..]-(earlier)
+            DETACH DELETE earlier
+            WITH DISTINCT s
+            UNWIND range(0, size($messages) - 1) AS position
+            CREATE (node:<messageLabel> {<messageProperty>: $messages[position]})
+            WITH s, node ORDER BY position
+            WITH s, collect(node) AS nodes, last(collect(node)) AS new
             CREATE (s)-[:<lastMessageRelType>]->(new)
-            WITH new, lastRel, lastNode WHERE lastNode IS NOT NULL
-            CREATE (lastNode)-[:<nextMessageRelType>]->(new)
-            DELETE lastRel
+            WITH nodes
+            UNWIND range(1, size(nodes) - 1) AS position
+            WITH nodes[position - 1] AS previous, nodes[position] AS next
+            CREATE (previous)-[:<nextMessageRelType>]->(next)
+
+            The SET changes nothing, but it locks the memory: a parallel update waits, and then replaces these messages.
+            Without it, both would add their messages, and getMessages would only find those of one update
              */
             Node s = node(memoryLabel).named("s");
-            Node lastNode = Cypher.anyNode().named("lastNode");
-            Relationship lastRel =
-                    s.relationshipTo(lastNode, lastMessageRelType).named("lastRel");
+            Node earlier = anyNode().named("earlier");
+            Node messageNode =
+                    node(messageLabel).named("node").withProperties(messageProperty, raw("$messages[position]"));
             Node newNode = anyNode().named("new");
+            Node previous = anyNode().named("previous");
+            Node next = anyNode().named("next");
             String query = match(s).where(s.property(idProperty).isEqualTo(parameter("memoryId")))
-                    .optionalMatch(lastRel)
-                    .call("apoc.create.nodes")
-                    .withArgs(raw("[$label], $messages"))
-                    .yield("node")
-                    .with(raw("collect(node)").as("nodes"), s, lastNode, lastRel)
-                    .call("apoc.nodes.link")
-                    .withArgs(raw("nodes, $relType, {avoidDuplicates: true}"))
-                    .withoutResults()
-                    .with(raw("nodes[-1]").as("new"), s, lastNode, lastRel)
+                    .set(s.property(idProperty).to(parameter("memoryId")))
+                    .with(s)
+                    .optionalMatch(storedMessages(s, earlier))
+                    .detachDelete(earlier)
+                    .withDistinct(s)
+                    .unwind(raw("range(0, size($messages) - 1)"))
+                    .as("position")
+                    .create(messageNode)
+                    .with(s, messageNode)
+                    .orderBy(name("position"))
+                    .ascending()
+                    .with(
+                            s,
+                            raw("collect(node)").as("nodes"),
+                            raw("last(collect(node))").as("new"))
                     .create(s.relationshipTo(newNode, lastMessageRelType))
-                    .with(newNode, lastRel, lastNode)
-                    .where(lastNode.isNotNull())
-                    .create(lastNode.relationshipTo(newNode, nextMessageRelType))
-                    .delete(lastRel)
+                    .with(name("nodes"))
+                    .unwind(raw("range(1, size(nodes) - 1)"))
+                    .as("position")
+                    .with(
+                            raw("nodes[position - 1]").as("previous"),
+                            raw("nodes[position]").as("next"))
+                    .create(previous.relationshipTo(next, nextMessageRelType))
                     .build()
                     .getCypher();
 
-            Map<String, Object> params = Map.of(
-                    "memoryId",
-                    memoryId,
-                    "relType",
-                    nextMessageRelType,
-                    "label",
-                    messageLabel,
-                    "messages",
-                    messagesValues);
+            Map<String, Object> params = Map.of("memoryId", memoryId, "messages", messagesValues);
 
             session.run(query, params);
         }
@@ -249,46 +255,39 @@ public class Neo4jChatMemoryStore implements ChatMemoryStore {
         try (var session = session()) {
             /*
             build a:
-            MATCH (s:%1$s)
-            WHERE s.%4$s = $memoryId
-            OPTIONAL MATCH p=(s)-[lastRel:%2$s]->(lastNode)<-[:%3$s*0..]-()
-            WITH s, p, length(p) AS length ORDER BY length DESC LIMIT 1
-            DETACH DELETE s, p
+            MATCH (s:<memoryLabel>) WHERE s.<idProperty> = $memoryId
+            SET s.<idProperty> = $memoryId
+            WITH s
+            OPTIONAL MATCH (s)-[:<lastMessageRelType>]->()<-[:<nextMessageRelType>*0..]-(message)
+            DETACH DELETE s, message
+
+            The SET locks the memory before its messages, like updateMessages does: otherwise the two could deadlock
              */
-            Node firstNode = Cypher.node(memoryLabel).named("s");
-            Node lastNode = Cypher.anyNode().named("lastNode");
-            RelationshipChain rel = firstNode
-                    .relationshipTo(lastNode, lastMessageRelType)
-                    .named("lastRel")
-                    .relationshipFrom(anyNode(), nextMessageRelType)
-                    .min(0);
-            NamedPath p = Cypher.path("p").definedBy(rel);
-            String query = match(firstNode)
-                    .where(firstNode.property(idProperty).isEqualTo(parameter("memoryId")))
-                    .optionalMatch(p)
-                    .with(firstNode, p, raw("length(p)").as("length"))
-                    .orderBy(raw("length"))
-                    .descending()
-                    .limit(1)
-                    .detachDelete(firstNode, p)
+            Node s = node(memoryLabel).named("s");
+            Node message = anyNode().named("message");
+            String query = match(s).where(s.property(idProperty).isEqualTo(parameter("memoryId")))
+                    .set(s.property(idProperty).to(parameter("memoryId")))
+                    .with(s)
+                    .optionalMatch(storedMessages(s, message))
+                    .detachDelete(s, message)
                     .build()
                     .getCypher();
 
-            Map<String, Object> params =
-                    Map.of("memoryId", memoryId, "relType", lastMessageRelType, "label", memoryLabel);
-
-            session.run(query, params);
+            session.run(query, Map.of("memoryId", memoryId));
 
         } catch (Neo4jException e) {
-            getDescriptiveProcedureNotFoundError(e);
             throw new RuntimeException(e);
         }
     }
 
-    private static void getDescriptiveProcedureNotFoundError(Neo4jException e) {
-        if ("Neo.ClientError.Procedure.ProcedureNotFound".equals(e.code())) {
-            throw new Neo4jException("Please ensure the APOC plugin is installed in Neo4j", e);
-        }
+    /**
+     * Matches each message of a memory: the last one, and all which lead to it. Earlier versions of this store added all
+     * the messages again on each update, so more than one path can lead to the last message.
+     */
+    private RelationshipChain storedMessages(Node memory, Node message) {
+        return memory.relationshipTo(anyNode(), lastMessageRelType)
+                .relationshipFrom(message, nextMessageRelType)
+                .min(0);
     }
 
     private static String toMemoryIdString(Object memoryId) {

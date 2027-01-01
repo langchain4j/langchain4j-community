@@ -16,6 +16,17 @@
     <properties>
         <neo4j.version>6.3.0</neo4j.version>
         <neo4j.cypher.dsl.version>2025.3.6</neo4j.cypher.dsl.version>
+
+        <!-- The integration tests run on each of these databases: see the executions of maven-failsafe-plugin below -->
+        <neo4j.lts.image>neo4j:5.26.35-enterprise</neo4j.lts.image>
+        <neo4j.current.version>2026.11.0</neo4j.current.version>
+        <neo4j.current.image>neo4j:${neo4j.current.version}-enterprise</neo4j.current.image>
+        <!-- There is no published image of Relate, so its tests are skipped by default. To build the image, run
+        `make docker` in the tag v1.7.0 of https://github.com/relatedb/relate -->
+        <relate.image>relate-bolt:1.7.0</relate.image>
+        <skipNeo4jLtsITs>${skipITs}</skipNeo4jLtsITs>
+        <skipNeo4jCurrentITs>${skipITs}</skipNeo4jCurrentITs>
+        <skipRelateITs>true</skipRelateITs>
     </properties>
 
     <dependencies>
@@ -114,4 +125,97 @@
 
     </dependencies>
 
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+                <executions>
+                    <!-- failsafe adds its results to an existing summary: without this, the failures of an earlier build
+                    would also fail this one -->
+                    <execution>
+                        <id>delete-old-summaries</id>
+                        <goals>
+                            <goal>clean</goal>
+                        </goals>
+                        <phase>pre-integration-test</phase>
+                        <configuration>
+                            <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                            <filesets>
+                                <fileset>
+                                    <directory>${project.build.directory}</directory>
+                                    <includes>
+                                        <include>failsafe-*-reports/failsafe-summary.xml</include>
+                                    </includes>
+                                </fileset>
+                            </filesets>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <!-- the root pom appends its settings: without this, the variables of each execution would replace the log level
+                which is set there -->
+                <configuration combine.children="merge"/>
+                <executions>
+                    <!-- replaced by one execution for each database -->
+                    <execution>
+                        <id>default</id>
+                        <phase>none</phase>
+                    </execution>
+                    <execution>
+                        <id>neo4j-lts</id>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                        <configuration>
+                            <skipITs>${skipNeo4jLtsITs}</skipITs>
+                            <excludedGroups>requires-cypher-25</excludedGroups>
+                            <reportsDirectory>${project.build.directory}/failsafe-neo4j-lts-reports</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-neo4j-lts-reports/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <neo4j.image>${neo4j.lts.image}</neo4j.image>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>neo4j-current</id>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                        <configuration>
+                            <skipITs>${skipNeo4jCurrentITs}</skipITs>
+                            <reportsDirectory>${project.build.directory}/failsafe-neo4j-current-reports</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-neo4j-current-reports/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <neo4j.image>${neo4j.current.image}</neo4j.image>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>relate</id>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                        <configuration>
+                            <skipITs>${skipRelateITs}</skipITs>
+                            <excludedGroups>requires-apoc,requires-explain-columns</excludedGroups>
+                            <reportsDirectory>${project.build.directory}/failsafe-relate-reports</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-relate-reports/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <neo4j.image>${relate.image}</neo4j.image>
+                                <!-- the Neo4j driver refuses a server which doesn't identify itself as Neo4j -->
+                                <relate.identity>Neo4j/${neo4j.current.version}</relate.identity>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>
