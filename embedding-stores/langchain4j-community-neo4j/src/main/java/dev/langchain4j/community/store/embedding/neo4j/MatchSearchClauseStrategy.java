@@ -14,6 +14,13 @@ import org.neo4j.cypherdsl.core.renderer.Renderer;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.Value;
 
+/**
+ * Searches with the {@code SEARCH} clause of Cypher 25.
+ * <p>
+ * With this strategy, the store writes the embeddings as native vectors instead of lists, and finds both. A custom
+ * retrieval query has to return the embedding as a list, for example
+ * {@code toFloatList(node.embedding) AS embedding}.
+ */
 public class MatchSearchClauseStrategy implements SearchStrategy {
 
     @Override
@@ -49,8 +56,10 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
             }
         }
 
-        String gqlQuery = String.format(
-                """
+        String retrievalQuery =
+                store.getRetrievalQuery().replaceFirst("(?i)^\\s*(WHERE|AND)\\b", Neo4jEmbeddingStore.FILTER_RESULTS);
+
+        String gqlQuery = String.format("""
                 CYPHER 25
                 MATCH (node)
                 SEARCH node IN (
@@ -59,13 +68,14 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
                    %s
                    LIMIT $maxResults
                 ) SCORE AS score
+                WITH node, score WHERE score >= $minScore
                 %s
-                """,
-                store.getIndexName(), filterClause, store.getRetrievalQuery());
+                """, store.getIndexName(), filterClause, retrievalQuery);
 
         Map<String, Object> params = new HashMap<>();
         params.put("embeddingValue", embeddingValue);
         params.put("maxResults", request.maxResults());
+        params.put("minScore", request.minScore());
 
         return store.getEmbeddingSearchResult(session, gqlQuery, params);
     }

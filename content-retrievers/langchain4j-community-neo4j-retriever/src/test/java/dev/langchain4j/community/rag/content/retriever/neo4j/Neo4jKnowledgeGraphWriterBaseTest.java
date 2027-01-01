@@ -18,6 +18,7 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.neo4j.cypherdsl.support.schema_name.SchemaNames;
 import org.neo4j.driver.Record;
@@ -32,10 +33,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers
+// Neo4jGraph reads the schema with APOC
+@Tag("requires-apoc")
 abstract class Neo4jKnowledgeGraphWriterBaseTest {
 
-    private static final String EXAMPLES_PROMPT =
-            """
+    private static final String EXAMPLES_PROMPT = """
                     [
                        {
                           "tail":"Microsoft",
@@ -87,7 +89,9 @@ abstract class Neo4jKnowledgeGraphWriterBaseTest {
     public static final String VALUE_KEANU = "value3";
     public static String USERNAME = "neo4j";
     public static String ADMIN_PASSWORD = "adminPass";
-    private static final String NEO4J_VERSION = System.getProperty("neo4jVersion", "2025.04.0-enterprise");
+    // set by each failsafe execution in the pom.xml; without Maven, the tests run on the current Neo4j
+    private static final String NEO4J_IMAGE = System.getProperty("neo4j.image", "neo4j:enterprise");
+    private static final String RELATE_IDENTITY = System.getProperty("relate.identity", "Neo4j/current");
 
     public static String CAT_ON_THE_TABLE = "Sylvester the cat is on the table";
     public static String KEANU_REEVES_ACTED = "Keanu Reeves acted in Matrix";
@@ -110,8 +114,12 @@ abstract class Neo4jKnowledgeGraphWriterBaseTest {
     public static String CUSTOM_LABEL = "Label ` to \\ sanitize";
 
     @Container
-    static Neo4jContainer<?> neo4jContainer = new Neo4jContainer<>(DockerImageName.parse("neo4j:" + NEO4J_VERSION))
+    static Neo4jContainer<?> neo4jContainer = new Neo4jContainer<>(
+                    DockerImageName.parse(NEO4J_IMAGE).asCompatibleSubstituteFor("neo4j"))
             .withEnv("NEO4J_ACCEPT_LICENSE_AGREEMENT", "yes")
+            // Neo4j ignores the variables of Relate, and Relate those of Neo4j
+            .withEnv("RELATE_AUTH", USERNAME + ":" + ADMIN_PASSWORD)
+            .withEnv("RELATE_IDENTITY", RELATE_IDENTITY)
             .withAdminPassword(ADMIN_PASSWORD)
             .withPlugins("apoc");
 

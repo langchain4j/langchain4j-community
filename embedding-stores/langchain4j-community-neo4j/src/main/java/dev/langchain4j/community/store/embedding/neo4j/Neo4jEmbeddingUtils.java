@@ -99,7 +99,8 @@ class Neo4jEmbeddingUtils {
 
     static Stream<List<Map<String, Object>>> getRowsBatched(
             Neo4jEmbeddingStore store, List<String> ids, List<Embedding> embeddings, List<TextSegment> embedded) {
-        int batchSize = 10_000;
+        // Relate refuses Bolt messages over 16 MiB: 4000 rows with embeddings of 384 dimensions take about 13 MiB
+        int batchSize = 4_000;
         AtomicInteger batchCounter = new AtomicInteger();
         int total = ids.size();
         int batchNumber = (int) Math.ceil((double) total / batchSize);

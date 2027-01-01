@@ -2,8 +2,19 @@ package dev.langchain4j.community.rag.content.retriever.neo4j;
 
 import static dev.langchain4j.community.rag.content.retriever.neo4j.Neo4jUtils.generateMD5;
 import static dev.langchain4j.community.rag.content.retriever.neo4j.Neo4jUtils.sanitizeOrThrows;
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQueries.ROW;
+import static dev.langchain4j.community.store.embedding.neo4j.EntityCreationQueries.writeRowTemplate;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotNull;
+import static org.neo4j.cypherdsl.core.Cypher.allLabels;
+import static org.neo4j.cypherdsl.core.Cypher.asterisk;
+import static org.neo4j.cypherdsl.core.Cypher.count;
+import static org.neo4j.cypherdsl.core.Cypher.merge;
+import static org.neo4j.cypherdsl.core.Cypher.node;
+import static org.neo4j.cypherdsl.core.Cypher.parameter;
+import static org.neo4j.cypherdsl.core.Cypher.property;
+import static org.neo4j.cypherdsl.core.Cypher.setLabel;
+import static org.neo4j.cypherdsl.core.Cypher.unwind;
 
 import dev.langchain4j.Experimental;
 import dev.langchain4j.community.data.document.graph.GraphDocument;
@@ -18,6 +29,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.neo4j.cypherdsl.core.Expression;
+import org.neo4j.cypherdsl.core.Node;
+import org.neo4j.cypherdsl.core.StatementBuilder.OngoingUpdate;
+import org.neo4j.cypherdsl.core.renderer.Renderer;
 
 @Experimental
 public class KnowledgeGraphWriter {
@@ -29,16 +46,17 @@ public class KnowledgeGraphWriter {
     public static final String DEFAULT_CONS_NAME = "knowledge_cons";
     public static final String DEFAULT_REL_TYPE = "HAS_ENTITY";
 
+    private static final Pattern QUOTED_NAME = Pattern.compile("`((?:[^`]|``)+)`");
+
     final String label;
     final String relType;
     final String sanitizedLabel;
-    final String sanitizedRelType;
     final String constraintName;
 
     final String idProperty;
     final String sanitizedIdProperty;
     final String textProperty;
-    final String sanitizedTextProperty;
+    private final String rowIdKey;
 
     private final Neo4jGraph graph;
     private final Neo4jEmbeddingStore embeddingStore;
@@ -61,27 +79,39 @@ public class KnowledgeGraphWriter {
             this.embeddingModel = ensureNotNull(embeddingModel, "embeddingModel");
         }
 
-        this.label = getOrDefault(label, DEFAULT_LABEL);
-        this.relType = getOrDefault(relType, DEFAULT_REL_TYPE);
+        // if embeddingStore then label is taken from there
+        this.label = storeIsNull ? getOrDefault(label, DEFAULT_LABEL) : this.embeddingStore.getLabel();
+        this.relType = unquote(getOrDefault(relType, DEFAULT_REL_TYPE));
 
-        this.idProperty = getOrDefault(idProperty, DEFAULT_ID_PROP);
+        // the store has its own id property, for the entities and in the rows it writes
+        this.rowIdKey = storeIsNull ? DEFAULT_ID_PROP : this.embeddingStore.getIdProperty();
+        this.idProperty = getOrDefault(idProperty, this.rowIdKey);
         this.textProperty = getOrDefault(textProperty, DEFAULT_TEXT_PROP);
         this.constraintName = getOrDefault(constraintName, DEFAULT_CONS_NAME);
 
         /* sanitize labels and property names, to prevent from Cypher Injections */
 
-        // if embeddingStore then label is taken from there getSanitizedLabel()
-        this.sanitizedLabel =
-                storeIsNull ? sanitizeOrThrows(this.label, "label") : this.embeddingStore.getSanitizedLabel();
-        this.sanitizedRelType = sanitizeOrThrows(this.relType, "relType");
+        this.sanitizedLabel = sanitizeOrThrows(this.label, "label");
         this.sanitizedIdProperty = sanitizeOrThrows(this.idProperty, "idProperty");
-        this.sanitizedTextProperty = sanitizeOrThrows(this.textProperty, "textProperty");
+
+        // only used in queries built with Cypher-DSL, which quotes them: just check that they can be
+        sanitizeOrThrows(this.relType, "relType");
+        sanitizeOrThrows(this.textProperty, "textProperty");
 
         createConstraint();
     }
 
     public static Builder builder() {
         return new Builder();
+    }
+
+    /**
+     * The relationship type was not quoted in the queries, so one with special characters had to be passed already
+     * quoted. It still can be, without being quoted twice.
+     */
+    private static String unquote(String name) {
+        final Matcher matcher = QUOTED_NAME.matcher(name);
+        return matcher.matches() ? matcher.group(1).replace("``", "`") : name;
     }
 
     private void createConstraint() {
@@ -139,17 +169,6 @@ public class KnowledgeGraphWriter {
             return;
         }
 
-        if (includeSource) {
-            final String creationQuery = mergeSourceWithDocs(true)
-                    + """
-                            SET source += row.%3$s
-                            WITH row, source
-                            CALL db.create.setNodeVectorProperty(source, $embeddingProperty, row.%4$s)
-                            RETURN count(*)""";
-            embeddingStore.setEntityCreationQuery(creationQuery);
-            embeddingStore.setAdditionalParams(nodeParams);
-        }
-
         // we save the ids, otherwise it create UUID properties and the merge with import relationships doesn't work
         List<String> ids = new ArrayList<>();
         List<TextSegment> segments = new ArrayList<>();
@@ -164,51 +183,71 @@ public class KnowledgeGraphWriter {
 
         final List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
 
-        this.embeddingStore.addAll(ids, embeddings, segments);
+        if (!includeSource) {
+            this.embeddingStore.addAll(ids, embeddings, segments);
+            return;
+        }
+
+        // this query links the entities to this document only: restore the one of the store afterwards
+        final String storeQuery = embeddingStore.getEntityCreationQuery();
+        final Map<String, Object> storeParams = embeddingStore.getAdditionalParams();
+        final Node entity = entity();
+        embeddingStore.setEntityCreationQuery(writeRowTemplate(mergeEntities(entity, true), entity));
+        embeddingStore.setAdditionalParams(nodeParams);
+        try {
+            this.embeddingStore.addAll(ids, embeddings, segments);
+        } finally {
+            embeddingStore.setEntityCreationQuery(storeQuery);
+            embeddingStore.setAdditionalParams(storeParams);
+        }
     }
 
     private String getNodeImportQuery(boolean includeSource) {
-
-        return mergeSourceWithDocs(includeSource) + "WITH source, row "
-                + "SET source:$(row.type) "
-                + "RETURN count(*) as total";
+        final Node entity = entity();
+        return Renderer.getDefaultRenderer()
+                .render(mergeEntities(entity, includeSource)
+                        .with(entity.getRequiredSymbolicName(), ROW)
+                        .set(setLabel(entity, allLabels(property(ROW, "type"))))
+                        .returning(count(asterisk()).as("total"))
+                        .build());
     }
 
-    private String mergeSourceWithDocs(boolean includeSource) {
-        String includeDocsQuery = getIncludeDocsQuery(includeSource);
-        final String withDocsRel = includeSource ? String.format("MERGE (d)-[:%s]->(source) ", relType) : "";
-
-        return includeDocsQuery + "UNWIND $rows AS row \n"
-                + String.format("MERGE (source:%1$s {%2$s: row.id}) \n", sanitizedLabel, sanitizedIdProperty)
-                + withDocsRel;
+    private Node entity() {
+        return node(label).named("source").withProperties(idProperty, property(ROW, rowIdKey));
     }
 
-    private String getIncludeDocsQuery(boolean includeSource) {
+    /**
+     * Merges an entity per row and, if {@code includeSource}, links it to the document it comes from.
+     */
+    private OngoingUpdate mergeEntities(Node entity, boolean includeSource) {
+        final Expression rows = parameter("rows");
         if (!includeSource) {
-            return "";
+            return unwind(rows).as(ROW).merge(entity);
         }
-        return String.format(
-                """
-                        MERGE (d:Document {%1$s: $document.metadata.%1$s})
-                        SET d.%2$s = $document.text
-                        SET d += $document.metadata
-                        WITH d
-                        """,
-                sanitizedIdProperty, sanitizedTextProperty);
+
+        final Expression document = parameter("document");
+        final Node documentNode =
+                node("Document").named("d").withProperties(idProperty, property(document, "metadata", idProperty));
+        return merge(documentNode)
+                .set(documentNode.property(textProperty), property(document, "text"))
+                .mutate(documentNode, property(document, "metadata"))
+                .with(documentNode)
+                .unwind(rows)
+                .as(ROW)
+                .merge(entity)
+                .merge(documentNode.relationshipTo(entity, relType));
     }
 
     private String getRelImportQuery() {
 
-        return String.format(
-                """
+        return String.format("""
                         UNWIND $data AS row
                         MERGE (source:%1$s {%2$s: row.source})
                         MERGE (target:%1$s {%2$s: row.target})
                         WITH source, target, row
                         MERGE (source)-[rel:$(toString(row.type) + '')]->(target)
                         RETURN distinct 'done'
-                        """,
-                sanitizedLabel, sanitizedIdProperty);
+                        """, sanitizedLabel, sanitizedIdProperty);
     }
 
     public static class Builder {
@@ -232,6 +271,7 @@ public class KnowledgeGraphWriter {
 
         /**
          * @param idProperty the entity id, to be used with {@link #addGraphDocuments(List, boolean)}
+         *                   (default: the id property of the {@code embeddingStore}, or "id" without it)
          */
         public Builder idProperty(String idProperty) {
             this.idProperty = idProperty;

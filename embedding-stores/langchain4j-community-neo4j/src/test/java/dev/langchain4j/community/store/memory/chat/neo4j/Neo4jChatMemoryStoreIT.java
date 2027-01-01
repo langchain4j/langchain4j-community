@@ -24,6 +24,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
@@ -38,11 +39,14 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers
+@Tag("requires-apoc")
 class Neo4jChatMemoryStoreIT {
 
     protected static final String USERNAME = "neo4j";
     protected static final String ADMIN_PASSWORD = "adminPass";
-    protected static final String NEO4J_VERSION = System.getProperty("neo4jVersion", "5.26");
+    // set by each failsafe execution in the pom.xml; without Maven, the tests run on the current Neo4j
+    protected static final String NEO4J_IMAGE = System.getProperty("neo4j.image", "neo4j:enterprise");
+    protected static final String RELATE_IDENTITY = System.getProperty("relate.identity", "Neo4j/current");
 
     protected static Driver driver;
     private Neo4jChatMemoryStore memoryStore;
@@ -50,7 +54,11 @@ class Neo4jChatMemoryStoreIT {
 
     @Container
     protected static Neo4jContainer<?> neo4jContainer = new Neo4jContainer<>(
-                    DockerImageName.parse("neo4j:" + NEO4J_VERSION))
+                    DockerImageName.parse(NEO4J_IMAGE).asCompatibleSubstituteFor("neo4j"))
+            .withEnv("NEO4J_ACCEPT_LICENSE_AGREEMENT", "yes")
+            // Neo4j ignores the variables of Relate, and Relate those of Neo4j
+            .withEnv("RELATE_AUTH", USERNAME + ":" + ADMIN_PASSWORD)
+            .withEnv("RELATE_IDENTITY", RELATE_IDENTITY)
             .withPlugins("apoc")
             .withAdminPassword(ADMIN_PASSWORD);
 
@@ -88,9 +96,7 @@ class Neo4jChatMemoryStoreIT {
         List<ChatMessage> chatMessages = createChatMessages();
         memoryStore.updateMessages(messageId, chatMessages);
         messages = memoryStore.getMessages(messageId);
-        assertThat(messages)
-                .hasSize(3)
-                .isEqualTo(chatMessages);
+        assertThat(messages).hasSize(3).isEqualTo(chatMessages);
 
         List<Content> userMsgContents = List.of(new ImageContent("someCatImageUrl"));
         final List<ChatMessage> chatNewMessages =
@@ -114,9 +120,7 @@ class Neo4jChatMemoryStoreIT {
                 .build();
         memoryStore.updateMessages(messageId, chatMessages);
         List<ChatMessage> messages = memoryStore.getMessages(messageId);
-        assertThat(messages)
-                .hasSize(3)
-                .isEqualTo(chatMessages);
+        assertThat(messages).hasSize(3).isEqualTo(chatMessages);
 
         // when
         memoryStore.deleteMessages(messageId);
@@ -132,9 +136,7 @@ class Neo4jChatMemoryStoreIT {
         List<ChatMessage> chatMessages = createChatMessages();
         memoryStore.updateMessages(messageId, chatMessages);
         List<ChatMessage> messages = memoryStore.getMessages(messageId);
-        assertThat(messages)
-                .hasSize(3)
-                .isEqualTo(chatMessages);
+        assertThat(messages).hasSize(3).isEqualTo(chatMessages);
         checkEntitiesCreated(
                 DEFAULT_ID_PROP,
                 DEFAULT_MESSAGE_PROP,
@@ -161,14 +163,10 @@ class Neo4jChatMemoryStoreIT {
         memoryStore.updateMessages(anotherMessageId, chatMessages2);
 
         List<ChatMessage> messagesBefore = memoryStore.getMessages(messageId);
-        assertThat(messagesBefore)
-                .hasSize(3)
-                .isEqualTo(chatMessages1);
+        assertThat(messagesBefore).hasSize(3).isEqualTo(chatMessages1);
 
         List<ChatMessage> messages2Before = memoryStore.getMessages(anotherMessageId);
-        assertThat(messages2Before)
-                .hasSize(3)
-                .isEqualTo(chatMessages2);
+        assertThat(messages2Before).hasSize(3).isEqualTo(chatMessages2);
 
         memoryStore.deleteMessages(messageId);
 
@@ -176,9 +174,7 @@ class Neo4jChatMemoryStoreIT {
         assertThat(messagesAfterDelete).isEmpty();
 
         List<ChatMessage> messages2AfterDelete = memoryStore.getMessages(anotherMessageId);
-        assertThat(messages2AfterDelete)
-                .hasSize(3)
-                .isEqualTo(chatMessages2);
+        assertThat(messages2AfterDelete).hasSize(3).isEqualTo(chatMessages2);
 
         memoryStore.deleteMessages(anotherMessageId);
         List<ChatMessage> messagesAfter2ndDelete = memoryStore.getMessages(anotherMessageId);
@@ -206,9 +202,7 @@ class Neo4jChatMemoryStoreIT {
         memoryStore.updateMessages(messageId, chatMessages1);
 
         List<ChatMessage> messages = memoryStore.getMessages(messageId);
-        assertThat(messages)
-                .hasSize(3)
-                .isEqualTo(chatMessages1);
+        assertThat(messages).hasSize(3).isEqualTo(chatMessages1);
         final List<Record> list =
                 driver.session().run("MATCH (n:Memory) RETURN n").list();
         assertThat(list).isEmpty();
@@ -329,9 +323,7 @@ class Neo4jChatMemoryStoreIT {
         memoryStore.updateMessages(messageId, chatMessages1);
 
         List<ChatMessage> messages = memoryStore.getMessages(messageId);
-        assertThat(messages)
-                .hasSize(12)
-                .isEqualTo(chatMessages1);
+        assertThat(messages).hasSize(12).isEqualTo(chatMessages1);
     }
 
     @Test

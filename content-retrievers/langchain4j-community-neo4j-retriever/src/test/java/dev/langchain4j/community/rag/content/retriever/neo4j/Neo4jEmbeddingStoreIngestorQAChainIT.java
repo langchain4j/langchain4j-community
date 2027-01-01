@@ -27,7 +27,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-public class Neo4jEmbeddingStoreIngestorQAChainTest extends Neo4jEmbeddingStoreIngestorBaseTest {
+public class Neo4jEmbeddingStoreIngestorQAChainIT extends Neo4jEmbeddingStoreIngestorBaseTest {
     @Mock
     private ChatModel chatLanguageModel;
 
@@ -83,8 +83,7 @@ public class Neo4jEmbeddingStoreIngestorQAChainTest extends Neo4jEmbeddingStoreI
         final String resultText = results.get(0).textSegment().text();
         assertThat(resultText).doesNotContain(chatResponse);
 
-        PromptTemplate promptTemplate = PromptTemplate.from(
-                """
+        PromptTemplate promptTemplate = PromptTemplate.from("""
                     Answer the question based only on the context provided.
 
                     Context:
