@@ -9,6 +9,7 @@ import dev.langchain4j.community.store.embedding.ParentChildEmbeddingStoreIngest
 import dev.langchain4j.data.document.DocumentSplitter;
 import dev.langchain4j.data.document.DocumentTransformer;
 import dev.langchain4j.data.document.Metadata;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
@@ -22,7 +23,6 @@ import dev.langchain4j.store.embedding.EmbeddingStore;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.Session;
 
@@ -67,6 +67,7 @@ public class Neo4jEmbeddingStoreIngestor extends ParentChildEmbeddingStoreIngest
     protected final String userPrompt;
     protected final String systemPrompt;
     protected final ChatModel questionModel;
+    private final boolean createsParents;
 
     public Neo4jEmbeddingStoreIngestor(Builder builder) {
         this(
@@ -140,6 +141,7 @@ public class Neo4jEmbeddingStoreIngestor extends ParentChildEmbeddingStoreIngest
         this.parentIdKey = getOrDefault(parentIdKey, DEFAULT_PARENT_ID_KEY);
 
         this.neo4jEmbeddingStore = embeddingStore;
+        this.createsParents = textSegmentTransformer == null;
         super.textSegmentTransformer = getOrDefault(textSegmentTransformer, getTextSegmentTransformer());
         super.childTextSegmentTransformer =
                 getOrDefault(childTextSegmentTransformer, getDefaultChildTextSegmentTransformer());
@@ -153,7 +155,7 @@ public class Neo4jEmbeddingStoreIngestor extends ParentChildEmbeddingStoreIngest
             TextSegment parentSegment = getTextSegmentWithUniqueId(segment, neo4jEmbeddingStore.getIdProperty(), null);
             String textInput = parentSegment.text();
             Map<String, Object> metadataMap = segment.metadata().toMap();
-            String parentId = "parent_" + UUID.randomUUID();
+            String parentId = getParentId(parentSegment);
             metadataMap.put(parentIdKey, parentId);
             String text;
             if (this.questionModel != null) {
@@ -175,7 +177,6 @@ public class Neo4jEmbeddingStoreIngestor extends ParentChildEmbeddingStoreIngest
 
             Map<String, Object> params = new HashMap<>(Map.of("metadata", metadataMap));
             params.put(parentIdKey, parentId);
-            getAdditionalParams(parentId);
             metadataMap.putAll(this.params);
             try (Session session = driver.session()) {
                 session.run(this.query, params);
@@ -189,10 +190,38 @@ public class Neo4jEmbeddingStoreIngestor extends ParentChildEmbeddingStoreIngest
         return segment -> getTextSegmentWithUniqueId(segment, neo4jEmbeddingStore.getIdProperty(), parentIdKey);
     }
 
-    private void getAdditionalParams(String parentId) {
+    @Override
+    protected void beforeChildSegments(TextSegment parentSegment) {
+        if (createsParents) {
+            linkNextSegmentsTo(parentSegment);
+        }
+    }
+
+    @Override
+    protected void addParentSegments(List<Embedding> embeddings, List<TextSegment> parentSegments) {
+        if (!createsParents) {
+            super.addParentSegments(embeddings, parentSegments);
+            return;
+        }
+        // the parent id is a parameter of the whole statement, so segments of different parents cannot share one
+        for (int i = 0; i < parentSegments.size(); i++) {
+            TextSegment segment = parentSegments.get(i);
+            linkNextSegmentsTo(segment);
+            super.addParentSegments(List.of(embeddings.get(i)), List.of(segment));
+        }
+    }
+
+    private void linkNextSegmentsTo(TextSegment parentSegment) {
         Map<String, Object> params = new HashMap<>(this.params);
-        params.put(parentIdKey, parentId);
+        params.put(parentIdKey, getParentId(parentSegment));
         neo4jEmbeddingStore.setAdditionalParams(params);
+    }
+
+    /**
+     * Derived from the unique id given to the parent segment, so that it can be found again when storing its children.
+     */
+    private String getParentId(TextSegment parentSegment) {
+        return "parent_" + parentSegment.metadata().getString(neo4jEmbeddingStore.getIdProperty());
     }
 
     public static TextSegment getTextSegmentWithUniqueId(TextSegment segment, String idProperty, String parentId) {

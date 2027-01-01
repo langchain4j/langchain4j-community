@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
 
+import dev.langchain4j.community.data.document.graph.GraphDocument;
+import dev.langchain4j.community.data.document.graph.GraphNode;
 import dev.langchain4j.community.store.embedding.neo4j.Neo4jEmbeddingStore;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.message.AiMessage;
@@ -117,8 +119,7 @@ class Neo4jKnowledgeGraphWriterTest extends Neo4jKnowledgeGraphWriterBaseTest {
                 .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
                 .dimension(384)
                 .label(LABEL_CUSTOM)
-                .retrievalQuery(
-                        """
+                .retrievalQuery("""
                         MATCH (node)<-[r:HAS_ENTITY]-(d:Document)
                         WITH d, collect(DISTINCT {chunk: node, score: score}) AS chunks, avg(score) as avg_score
                         RETURN d.text AS text, avg_score AS score, properties(d) AS metadata
@@ -128,6 +129,64 @@ class Neo4jKnowledgeGraphWriterTest extends Neo4jKnowledgeGraphWriterBaseTest {
                 .build();
 
         testKnowledgeGraphWithEmbeddingStoreCommon(embeddingStore, true);
+    }
+
+    @Test
+    void testKnowledgeGraphWithEmbeddingStoreAndCustomIdProperty() {
+        testKnowledgeGraphWithEmbeddingStoreAndCustomIdPropertyCommon(false);
+    }
+
+    @Test
+    void testKnowledgeGraphWithEmbeddingStoreAndCustomIdPropertyAndIncludeSource() {
+        testKnowledgeGraphWithEmbeddingStoreAndCustomIdPropertyCommon(true);
+    }
+
+    private static void testKnowledgeGraphWithEmbeddingStoreAndCustomIdPropertyCommon(boolean includeSource) {
+        final Neo4jEmbeddingStore embeddingStore = Neo4jEmbeddingStore.builder()
+                .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                .dimension(384)
+                .label(LABEL_CUSTOM)
+                .idProperty(CUSTOM_ID)
+                .build();
+
+        testKnowledgeGraphWithEmbeddingStoreCommon(embeddingStore, includeSource);
+
+        // the relationships are between the entities written by the store, not between new ones
+        final List<String> ids =
+                neo4jGraph.executeRead("MATCH (e:Custom) RETURN e.%s AS id".formatted(SANITIZED_CUSTOM_ID)).stream()
+                        .map(i -> i.get("id").asString())
+                        .toList();
+        assertThat(ids)
+                .containsExactlyInAnyOrderElementsOf(graphDocs.stream()
+                        .flatMap(i -> i.nodes().stream())
+                        .map(GraphNode::id)
+                        .toList());
+    }
+
+    @Test
+    void testKnowledgeGraphWithEmbeddingStoreLinksOnlyEntitiesAddedWithTheirSource() {
+        final Neo4jEmbeddingStore embeddingStore = Neo4jEmbeddingStore.builder()
+                .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                .dimension(384)
+                .label(LABEL_CUSTOM)
+                .build();
+        knowledgeGraphWriter = KnowledgeGraphWriter.builder()
+                .graph(neo4jGraph)
+                .embeddingStore(embeddingStore)
+                .embeddingModel(EMBEDDING_MODEL)
+                .build();
+
+        final GraphDocument withSource = graphDocs.get(0);
+        knowledgeGraphWriter.addGraphDocuments(List.of(withSource), true);
+        knowledgeGraphWriter.addGraphDocuments(List.of(graphDocs.get(1)), false);
+
+        final List<String> linkedIds =
+                neo4jGraph.executeRead("MATCH (:Document)-[:HAS_ENTITY]->(e:Custom) RETURN e.id AS id").stream()
+                        .map(i -> i.get("id").asString())
+                        .toList();
+        assertThat(linkedIds)
+                .containsExactlyInAnyOrderElementsOf(
+                        withSource.nodes().stream().map(GraphNode::id).toList());
     }
 
     private static void testKnowledgeGraphWithEmbeddingStoreCommon(

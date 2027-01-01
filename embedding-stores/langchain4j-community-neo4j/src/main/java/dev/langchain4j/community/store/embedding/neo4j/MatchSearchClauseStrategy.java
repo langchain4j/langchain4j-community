@@ -49,8 +49,10 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
             }
         }
 
-        String gqlQuery = String.format(
-                """
+        String retrievalQuery =
+                store.getRetrievalQuery().replaceFirst("(?i)^\\s*(WHERE|AND)\\b", Neo4jEmbeddingStore.FILTER_RESULTS);
+
+        String gqlQuery = String.format("""
                 CYPHER 25
                 MATCH (node)
                 SEARCH node IN (
@@ -60,8 +62,7 @@ public class MatchSearchClauseStrategy implements SearchStrategy {
                    LIMIT $maxResults
                 ) SCORE AS score
                 %s
-                """,
-                store.getIndexName(), filterClause, store.getRetrievalQuery());
+                """, store.getIndexName(), filterClause, retrievalQuery);
 
         Map<String, Object> params = new HashMap<>();
         params.put("embeddingValue", embeddingValue);

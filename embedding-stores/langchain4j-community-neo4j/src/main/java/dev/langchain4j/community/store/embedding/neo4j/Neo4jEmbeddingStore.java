@@ -79,6 +79,14 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
 
     private static final Logger log = LoggerFactory.getLogger(Neo4jEmbeddingStore.class);
 
+    /**
+     * The former default entity creation query, as a {@link String#format} template.
+     *
+     * @deprecated the default query is now built by the store: leave {@link Builder#entityCreationQuery(String)} unset
+     * to use it, or pass {@code null} to {@link #setEntityCreationQuery(String)} to restore it. Custom templates are
+     * still supported.
+     */
+    @Deprecated
     public static final String ENTITIES_CREATION = """
                     UNWIND $rows AS row
                     MERGE (u:%1$s {%2$s: row.%2$s})
@@ -86,11 +94,18 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
                     WITH row, u
                     CALL db.create.setNodeVectorProperty(u, $embeddingProperty, row.%4$s)
                     RETURN count(*)""";
+
     public static final String INDEX_ALREADY_EXISTS_ERROR = """
                     It's not possible to create an index for the label `%s` and the property `%s`,
                     as there is another index with name `%s` with different labels: `%s` and properties `%s`.
                     Please provide another indexName to create the vector index, or delete the existing one""";
     public static final String COLUMNS_NOT_ALLOWED_ERR = "There are columns not allowed in the search query: ";
+
+    /**
+     * Replaces the WHERE, or the AND, at the beginning of a retrieval query: the search can already have a WHERE, and
+     * its condition must not be mixed with the one of the user.
+     */
+    static final String FILTER_RESULTS = "WITH node, score WHERE";
 
     /* Neo4j Java Driver settings */
     private final Driver driver;
@@ -144,7 +159,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
      * @param fullTextRetrievalQuery the optional full-text retrieval query (default: {@code retrievalQuery})
      * @param autoCreateFullText     if true, it will auto create the full-text index if not exists (default: false)
      * @param initializeSchema       if true, it will create vector index and constraints (default: true)
-     * @param entityCreationQuery    the optional entity creation query (default: {@link Neo4jEmbeddingStore#ENTITIES_CREATION})
+     * @param entityCreationQuery    the optional entity creation query, see {@link Builder#entityCreationQuery(String)}
      * @param additionalParams       the additional entity creation parameters (default: empty maps)
      * @param searchStrategy         the searchStrategy (default: VectorFunctionStrategy)
      * @param filterMetadata         list of metadata keys to include in the vector index for native filtering (MATCH_SEARCH_CLAUSE)
@@ -217,7 +232,7 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         this.fullTextQuery = fullTextQuery;
         this.fullTextRetrievalQuery = getOrDefault(fullTextRetrievalQuery, this.retrievalQuery);
 
-        this.entityCreationQuery = getOrDefault(entityCreationQuery, ENTITIES_CREATION);
+        this.entityCreationQuery = entityCreationQuery;
 
         if (initializeSchema) {
             createSchema();
@@ -287,10 +302,24 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         return fullTextRetrievalQuery;
     }
 
+    public Map<String, Object> getAdditionalParams() {
+        return additionalParams;
+    }
+
+    /**
+     * @return the custom entity creation query, or {@code null} if the default one is used
+     */
+    public String getEntityCreationQuery() {
+        return entityCreationQuery;
+    }
+
     public void setAdditionalParams(final Map<String, Object> additionalParams) {
         this.additionalParams = additionalParams;
     }
 
+    /**
+     * @param entityCreationQuery see {@link Builder#entityCreationQuery(String)}, or {@code null} to restore the default
+     */
     public void setEntityCreationQuery(final String entityCreationQuery) {
         this.entityCreationQuery = entityCreationQuery;
     }
@@ -422,13 +451,15 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
      * for example "MATCH (node)-[:REL]->(otherNode) RETURN properties(otherNode) AS metadata, score"
      * Given that the `returning()` Cypher-DSL method prepend a "RETURN " to the statement,
      * we sanitize the query by replacing "RETURN MATCH ... RETURN ..." with "MATCH ... RETURN ..." and so on.
-     * We just check MATCH, CALL, WHERE and RETURN since the other clauses (e.g. "SET")
+     * It can also start with a condition on the results, for example "WHERE node.key = 'value' RETURN ...",
+     * or "AND node.key = 'value' RETURN ...": see {@link #FILTER_RESULTS}.
+     * We just check MATCH, CALL, WHERE, AND and RETURN since the other clauses (e.g. "SET")
      * should not be passed as they perform write operations, not read operations
      */
     String getRender(Statement statement) {
         final String input = Renderer.getDefaultRenderer().render(statement);
         return input.replaceAll("(?i)RETURN\\s+MATCH", "MATCH")
-                .replaceAll("(?i)RETURN\\s+WHERE", "WHERE")
+                .replaceAll("(?i)RETURN\\s+(WHERE|AND)\\b", FILTER_RESULTS)
                 .replaceAll("(?i)RETURN\\s+CALL", "CALL")
                 .replaceAll("(?i)RETURN\\s+RETURN", "RETURN");
     }
@@ -440,6 +471,14 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         if (!allowedColumn.containsAll(columns) || columns.size() > allowedColumn.size()) {
             throw new RuntimeException(COLUMNS_NOT_ALLOWED_ERR + columns);
         }
+    }
+
+    String entityCreationStatement() {
+        if (this.entityCreationQuery == null) {
+            return EntityCreationQueries.mergeEntity(this.label, this.idProperty);
+        }
+        return String.format(
+                this.entityCreationQuery, this.sanitizedLabel, this.sanitizedIdProperty, PROPS, EMBEDDINGS_ROW_KEY);
     }
 
     /*
@@ -475,16 +514,10 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
 
     private void bulk(List<String> ids, List<Embedding> embeddings, List<TextSegment> embedded) {
         Stream<List<Map<String, Object>>> rowsBatched = getRowsBatched(this, ids, embeddings, embedded);
+        String statement = entityCreationStatement();
 
         try (Session session = session()) {
             rowsBatched.forEach(rows -> {
-                String statement = String.format(
-                        this.entityCreationQuery,
-                        this.sanitizedLabel,
-                        this.sanitizedIdProperty,
-                        PROPS,
-                        EMBEDDINGS_ROW_KEY);
-
                 Map<String, Object> params = new HashMap<>();
                 params.put("rows", rows);
                 params.put("embeddingProperty", this.embeddingProperty);
@@ -708,7 +741,10 @@ public class Neo4jEmbeddingStore implements EmbeddingStore<TextSegment> {
         }
 
         /**
-         * @param entityCreationQuery the optional entity creation query (default: {@link Neo4jEmbeddingStore#ENTITIES_CREATION})
+         * @param entityCreationQuery the optional entity creation query, a {@link String#format} template which receives
+         *                            the label ({@code %1$s}), the id property ({@code %2$s}), the row key of the other
+         *                            properties ({@code %3$s}) and the row key of the embedding ({@code %4$s}).
+         *                            By default, the entity is merged by its id property.
          */
         public Builder entityCreationQuery(String entityCreationQuery) {
             this.entityCreationQuery = entityCreationQuery;

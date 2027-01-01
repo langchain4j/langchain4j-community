@@ -10,14 +10,15 @@ import java.util.regex.Pattern;
 @Internal
 class LLMGraphTransformerUtils {
 
-    private static final Pattern BACKTICKS_PATTERN = Pattern.compile("```(.*?)```", Pattern.MULTILINE | Pattern.DOTALL);
+    private static final Pattern BACKTICKS_PATTERN =
+            Pattern.compile("```(?i:json)?(.*?)```", Pattern.MULTILINE | Pattern.DOTALL);
 
     private LLMGraphTransformerUtils() throws InstantiationException {
         throw new InstantiationException("Can't instantiate utility class.");
     }
 
     /**
-     * Get the text block wrapped by triple backticks
+     * Get the text block wrapped by triple backticks, without the optional {@code json} language tag
      */
     static String getBacktickText(String cypherQuery) {
         Matcher matcher = BACKTICKS_PATTERN.matcher(cypherQuery);

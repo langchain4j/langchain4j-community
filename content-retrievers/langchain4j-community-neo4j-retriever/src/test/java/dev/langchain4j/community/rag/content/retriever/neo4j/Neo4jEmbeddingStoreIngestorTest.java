@@ -31,6 +31,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.neo4j.driver.Record;
+import org.neo4j.driver.Session;
+import org.neo4j.driver.Value;
 
 @ExtendWith(MockitoExtension.class)
 public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestorBaseTest {
@@ -157,13 +160,12 @@ public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestor
 
         final String retrieveQuery = "Machine Learning";
         List<Content> results = retriever.retrieve(Query.from(retrieveQuery));
-        assertThat(results).hasSize(1);
+        assertBestParentFirst(results, "machine learning (ml)", "artificial intelligence (ai)");
     }
 
     @Test
     void testRetrieverWithCustomRetrievalAndEmbeddingCreationQueryMainDocIdAndParams() {
-        String customCreationQuery =
-                """
+        String customCreationQuery = """
                 UNWIND $rows AS row
                 MATCH (p:MainDoc {customParentId: $customParentId})
                 CREATE (p)-[:REFERS_TO]->(u:%1$s {%2$s: row.%2$s})
@@ -214,7 +216,7 @@ public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestor
 
         final String retrieveQuery = "Machine Learning";
         List<Content> results = retriever.retrieve(Query.from(retrieveQuery));
-        assertThat(results).hasSize(1);
+        assertBestParentFirst(results, "machine learning (ml)", "artificial intelligence (ai)");
     }
 
     @Test
@@ -272,6 +274,83 @@ public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestor
     }
 
     @Test
+    void testHypotheticalQuestionIngestorWithDefaultStore() {
+        when(chatLanguageModel.chat(anyList()))
+                .thenReturn(ChatResponse.builder()
+                        .aiMessage(AiMessage.aiMessage("Who is John Doe?"))
+                        .build());
+
+        HypotheticalQuestionGraphIngestor.builder()
+                .embeddingModel(embeddingModel)
+                .driver(driver)
+                .documentSplitter(new DocumentBySentenceSplitter(100, 0))
+                .questionModel(chatLanguageModel)
+                .build()
+                .ingest(getDocumentMiscTopics());
+
+        try (Session session = driver.session()) {
+            int chunks = session.run("MATCH (p:QuestionChunk) RETURN count(p) AS count")
+                    .single()
+                    .get("count")
+                    .asInt();
+            int chunksWithQuestion = session.run("""
+                            MATCH (p:QuestionChunk)-[:HAS_QUESTION]->(q:Child)
+                            WHERE q.embedding IS NOT NULL AND q.text IS NOT NULL
+                            RETURN count(DISTINCT p) AS count""").single().get("count").asInt();
+
+            assertThat(chunks).isGreaterThan(1);
+            assertThat(chunksWithQuestion).isEqualTo(chunks);
+        }
+    }
+
+    @Test
+    void shouldLinkEachChildToItsOwnParentWithChildSplitter() {
+        ParentChildGraphIngestor.builder()
+                .embeddingModel(embeddingModel)
+                .driver(driver)
+                .documentSplitter(new DocumentByRegexSplitter("\\n\\n", "\n\n", 100, 0))
+                .documentChildSplitter(new DocumentBySentenceSplitter(60, 0))
+                .build()
+                .ingest(getDocumentMiscTopics());
+
+        assertEachChildIsLinkedToItsOwnParent("ParentChunk", "HAS_CHILD");
+    }
+
+    @Test
+    void shouldLinkEachChildToItsOwnParentWithoutChildSplitter() {
+        // without a question model, the parent keeps the text of its segment
+        SummaryGraphIngestor.builder()
+                .embeddingModel(embeddingModel)
+                .driver(driver)
+                .documentSplitter(new DocumentByRegexSplitter("\\n\\n", "\n\n", 100, 0))
+                .build()
+                .ingest(getDocumentMiscTopics());
+
+        assertEachChildIsLinkedToItsOwnParent("SummaryChunk", "HAS_SUMMARY");
+    }
+
+    @Test
+    void shouldLinkChildrenWithCustomParentIdKey() {
+        ingestWithCustomParentIdKey(ParentChildGraphIngestor.builder());
+        assertEachChildIsLinkedToItsOwnParent("ParentChunk", "HAS_CHILD");
+
+        ingestWithCustomParentIdKey(SummaryGraphIngestor.builder());
+        assertEachChildIsLinkedToItsOwnParent("SummaryChunk", "HAS_SUMMARY");
+
+        ingestWithCustomParentIdKey(HypotheticalQuestionGraphIngestor.builder());
+        assertEachChildIsLinkedToItsOwnParent("QuestionChunk", "HAS_QUESTION");
+    }
+
+    private static void ingestWithCustomParentIdKey(Neo4jEmbeddingStoreIngestor.Builder builder) {
+        builder.embeddingModel(embeddingModel)
+                .driver(driver)
+                .documentSplitter(new DocumentByRegexSplitter("\\n\\n", "\n\n", 100, 0))
+                .parentIdKey("customParentId")
+                .build()
+                .ingest(getDocumentMiscTopics());
+    }
+
+    @Test
     public void testParentChildRetriever() {
         EmbeddingModel embeddingModel = new AllMiniLmL6V2QuantizedEmbeddingModel();
 
@@ -297,7 +376,38 @@ public class Neo4jEmbeddingStoreIngestorTest extends Neo4jEmbeddingStoreIngestor
 
         EmbeddingStoreContentRetriever retriever = getEmbeddingStoreContentRetriever(ingestor);
         List<Content> results = retriever.retrieve(Query.from("What is Machine Learning?"));
-        commonResults(results, "machine learning");
+        assertBestParentFirst(results, "machine learning (ml)", "artificial intelligence (ai)");
+    }
+
+    /**
+     * Each paragraph of the document is a parent, so all of them are found through their own children.
+     */
+    private static void assertBestParentFirst(List<Content> results, String... parentTexts) {
+        assertThat(results).hasSameSizeAs(parentTexts);
+        for (int i = 0; i < parentTexts.length; i++) {
+            assertThat(results.get(i).textSegment().text()).startsWithIgnoringCase(parentTexts[i]);
+            assertEquals(
+                    "Wikipedia link", results.get(i).textSegment().metadata().getString("source"));
+            assertEquals(
+                    "https://example.com/ai",
+                    results.get(i).textSegment().metadata().getString("url"));
+        }
+    }
+
+    private static void assertEachChildIsLinkedToItsOwnParent(String parentLabel, String relationshipType) {
+        try (Session session = driver.session()) {
+            List<Record> parents = session.run(
+                            "MATCH (p:%s) RETURN p.text AS parent, [(p)-[:%s]->(c) | c.text] AS children"
+                                    .formatted(parentLabel, relationshipType))
+                    .list();
+
+            assertThat(parents).hasSizeGreaterThan(1).allSatisfy(row -> {
+                String parent = row.get("parent").asString();
+                assertThat(row.get("children").asList(Value::asString))
+                        .isNotEmpty()
+                        .allSatisfy(child -> assertThat(parent).contains(child));
+            });
+        }
     }
 
     protected static void summaryGraphIngestorCommon(ChatModel chatModel) {
