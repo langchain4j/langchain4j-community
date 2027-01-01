@@ -22,6 +22,8 @@ import dev.langchain4j.store.embedding.filter.comparison.IsNotEqualTo;
 import dev.langchain4j.store.embedding.filter.logical.And;
 import dev.langchain4j.store.embedding.filter.logical.Not;
 import dev.langchain4j.store.embedding.filter.logical.Or;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -476,6 +478,77 @@ class Neo4jEmbeddingStoreTest extends Neo4jEmbeddingStoreBaseTest {
         });
     }
 
+    // Hybrid search over the chunks of a document and the entities extracted from it, as in
+    // https://neo4j.com/developer-blog/enhance-rag-knowledge-graph/
+    @Test
+    void should_find_knowledge_graph_entities_with_full_text_search() throws Exception {
+        final String label = "Entity";
+        final String retrievalQuery = String.format(
+                "RETURN properties(node) AS metadata, node.%1$s AS %1$s, node.%2$s AS %2$s, node.%3$s AS %3$s, score",
+                DEFAULT_ID_PROP, DEFAULT_TEXT_PROP, DEFAULT_EMBEDDING_PROP);
+        Neo4jEmbeddingStore embeddingStore = Neo4jEmbeddingStore.builder()
+                .withBasicAuth(neo4jContainer.getBoltUrl(), USERNAME, ADMIN_PASSWORD)
+                .dimension(384)
+                .label(label)
+                .indexName("elizabeth_vector")
+                .fullTextIndexName("elizabeth_text")
+                .fullTextQuery("elizabeth*")
+                // create a `retrievalQuery` which returns empty result (but with the same column as the fulltext one)
+                // and a `fullTextRetrievalQuery` returning results
+                // so that we know that the result are all coming from full-text query
+                .retrievalQuery("MATCH (node) WHERE node.nonexistent IS NOT NULL " + retrievalQuery)
+                .fullTextRetrievalQuery(retrievalQuery)
+                .build();
+
+        session.executeWrite(tx -> {
+            final String query = String.format(
+                    "CREATE FULLTEXT INDEX elizabeth_text IF NOT EXISTS FOR (e:%s) ON EACH [e.%s]",
+                    label, DEFAULT_ID_PROP);
+            tx.run(query).consume();
+            return null;
+        });
+        session.run("CALL db.awaitIndexes()").consume();
+
+        final List<TextSegment> segments =
+                readLines("elizabeth_I.txt").stream().map(TextSegment::from).toList();
+        embeddingStore.addAll(embeddingModel.embedAll(segments).content(), segments);
+
+        final Embedding queryEmbedding = embeddingModel.embed("Elizabeth I").content();
+
+        final EmbeddingSearchRequest embeddingSearchRequest = EmbeddingSearchRequest.builder()
+                .queryEmbedding(queryEmbedding)
+                .maxResults(10)
+                .build();
+        final List<EmbeddingMatch<TextSegment>> matchesWithoutFullText =
+                embeddingStore.search(embeddingSearchRequest).matches();
+        // this is empty because of `node.nonexistent IS NOT NULL ` in the retrieval query
+        assertThat(matchesWithoutFullText).isEmpty();
+
+        // entities which are not created by the store: they have an id, but neither a text nor an embedding
+        final List<Map<String, String>> relations = readLines("elizabeth_I_relations.txt").stream()
+                .map(line -> line.split("\\s*\\|\\s*"))
+                .map(parts -> Map.of("source", parts[0], "name", parts[1], "target", parts[2]))
+                .toList();
+        final String relationsQuery = String.format("""
+                        UNWIND $relations AS relation
+                        MERGE (source:%1$s {%2$s: relation.source})
+                        MERGE (target:%1$s {%2$s: relation.target})
+                        MERGE (source)-[:RELATED_TO {%2$s: relation.name}]->(target)
+                        """, label, DEFAULT_ID_PROP);
+        session.executeWrite(
+                tx -> tx.run(relationsQuery, Map.of("relations", relations)).consume());
+
+        final List<EmbeddingMatch<TextSegment>> matchesWithFullText =
+                embeddingStore.search(embeddingSearchRequest).matches();
+        assertThat(matchesWithFullText)
+                .extracting(EmbeddingMatch::embeddingId)
+                .containsExactlyInAnyOrder("Elizabeth I", "Elizabethan era", "Elizabethan religious settlement");
+        assertThat(matchesWithFullText).allSatisfy(match -> {
+            assertThat(match.embedded()).isNull();
+            assertThat(match.embedding()).isNull();
+        });
+    }
+
     @Test
     void should_add_embedding_with_id_and_retrieve_with_and_without_prefilter() {
 
@@ -521,5 +594,10 @@ class Neo4jEmbeddingStoreTest extends Neo4jEmbeddingStoreBaseTest {
         final EmbeddingSearchResult<TextSegment> searchWithoutFilter = embeddingStore.search(requestWithoutFilter);
         final List<EmbeddingMatch<TextSegment>> matchesWithoutFilter = searchWithoutFilter.matches();
         assertThat(matchesWithoutFilter).hasSize(5);
+    }
+
+    private List<String> readLines(String resource) throws Exception {
+        return Files.readAllLines(
+                Path.of(getClass().getClassLoader().getResource(resource).toURI()));
     }
 }
