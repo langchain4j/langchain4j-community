@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * A {@link WebSearchEngine} on the web search of the <a href="https://automatio.ai/api-docs">Automatio API</a>.
@@ -31,6 +33,8 @@ import java.util.concurrent.CompletableFuture;
  * returned.
  */
 public class AutomatioWebSearchEngine implements WebSearchEngine {
+
+    private static final Logger log = LoggerFactory.getLogger(AutomatioWebSearchEngine.class);
 
     private static final String DEFAULT_BASE_URL = "https://automatio.ai/api/v1/";
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(60);
@@ -95,6 +99,10 @@ public class AutomatioWebSearchEngine implements WebSearchEngine {
             }
             URI url = UriUtils.createUriSafely(result.getUrl());
             if (url == null || isNullOrBlank(result.getTitle())) {
+                log.debug(
+                        "Skipping Automatio result {}: {}",
+                        result.getUrl(),
+                        url == null ? "missing or unreadable URL" : "missing title");
                 continue;
             }
             Map<String, String> metadata =
