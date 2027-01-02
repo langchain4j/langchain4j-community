@@ -1,24 +1,30 @@
 package dev.langchain4j.community.model.xinference;
 
 import static dev.langchain4j.community.model.xinference.InternalXinferenceHelper.tokenUsageFrom;
+import static dev.langchain4j.internal.CompletableFutureUtils.propagateCancellation;
 import static dev.langchain4j.internal.RetryUtils.withRetry;
+import static dev.langchain4j.internal.RetryUtils.withRetryMappingExceptionsAsync;
 import static dev.langchain4j.internal.Utils.getOrDefault;
 import static dev.langchain4j.internal.ValidationUtils.ensureNotBlank;
 import static dev.langchain4j.spi.ServiceHelper.loadFactories;
 import static java.util.stream.Collectors.toList;
 
+import dev.langchain4j.Experimental;
 import dev.langchain4j.community.model.xinference.client.XinferenceClient;
 import dev.langchain4j.community.model.xinference.client.embedding.EmbeddingRequest;
-import dev.langchain4j.community.model.xinference.client.embedding.EmbeddingResponse;
 import dev.langchain4j.community.model.xinference.spi.XinferenceEmbeddingModelBuilderFactory;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.DimensionAwareEmbeddingModel;
+import dev.langchain4j.model.embedding.request.EmbeddingInput;
+import dev.langchain4j.model.embedding.response.EmbeddingResponse;
+import dev.langchain4j.model.embedding.response.EmbeddingResponseMetadata;
 import dev.langchain4j.model.output.Response;
 import java.net.Proxy;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 public class XinferenceEmbeddingModel extends DimensionAwareEmbeddingModel {
     private final XinferenceClient client;
@@ -67,16 +73,46 @@ public class XinferenceEmbeddingModel extends DimensionAwareEmbeddingModel {
     @Override
     public Response<List<Embedding>> embedAll(List<TextSegment> list) {
         List<String> texts = list.stream().map(TextSegment::text).toList();
-        return embedTexts(texts);
+        EmbeddingRequest request = embeddingRequest(texts);
+        var response = withRetry(() -> client.embeddings(request).execute(), maxRetries);
+        return toResponse(response);
     }
 
-    private Response<List<Embedding>> embedTexts(List<String> texts) {
-        EmbeddingRequest request = EmbeddingRequest.builder()
+    /**
+     * Uses Retrofit's asynchronous transport. Cancelling the future cancels the active HTTP call
+     * and prevents pending retries. The async retry policy maps HTTP errors to LangChain4j exceptions.
+     */
+    @Experimental
+    @Override
+    public CompletableFuture<EmbeddingResponse> doEmbedAsync(
+            dev.langchain4j.model.embedding.request.EmbeddingRequest request) {
+        var payload = embeddingRequest(
+                request.inputs().stream().map(EmbeddingInput::text).toList());
+        var pending = withRetryMappingExceptionsAsync(() -> client.embeddingsAsync(payload), maxRetries);
+        var result = pending.thenApply(response -> {
+            var converted = toResponse(response);
+            return EmbeddingResponse.builder()
+                    .embeddings(converted.content())
+                    .metadata(EmbeddingResponseMetadata.builder()
+                            .modelName(modelName)
+                            .tokenUsage(converted.tokenUsage())
+                            .build())
+                    .build();
+        });
+        propagateCancellation(result, pending);
+        return result;
+    }
+
+    private EmbeddingRequest embeddingRequest(List<String> texts) {
+        return EmbeddingRequest.builder()
                 .input(texts)
                 .model(modelName)
                 .user(user)
                 .build();
-        EmbeddingResponse response = withRetry(() -> client.embeddings(request).execute(), maxRetries);
+    }
+
+    private static Response<List<Embedding>> toResponse(
+            dev.langchain4j.community.model.xinference.client.embedding.EmbeddingResponse response) {
         List<Embedding> embeddings = response.getData().stream()
                 .map(embedding -> Embedding.from(embedding.getEmbedding()))
                 .collect(toList());
