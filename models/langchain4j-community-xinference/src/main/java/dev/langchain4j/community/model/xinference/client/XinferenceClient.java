@@ -2,6 +2,7 @@ package dev.langchain4j.community.model.xinference.client;
 
 import static dev.langchain4j.community.model.xinference.client.utils.JsonUtil.getObjectMapper;
 
+import dev.langchain4j.Experimental;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionRequest;
 import dev.langchain4j.community.model.xinference.client.chat.ChatCompletionResponse;
 import dev.langchain4j.community.model.xinference.client.completion.CompletionRequest;
@@ -22,6 +23,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import okhttp3.Cache;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
@@ -144,6 +146,11 @@ public class XinferenceClient {
 
     public SyncOrAsync<EmbeddingResponse> embeddings(EmbeddingRequest request) {
         return new RequestExecutor<>(xinferenceApi.embeddings(request), r -> r);
+    }
+
+    @Experimental
+    public CompletableFuture<EmbeddingResponse> embeddingsAsync(EmbeddingRequest request) {
+        return AsyncCall.enqueue(xinferenceApi.embeddings(request));
     }
 
     public SyncOrAsync<RerankResponse> rerank(RerankRequest request) {
